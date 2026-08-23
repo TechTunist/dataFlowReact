@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo } from "react";
 import { useSignUp, useSignIn, useAuth } from "@clerk/clerk-react";
 import { useNavigate, useLocation } from "react-router-dom";
 import AppBootScreen from "../../components/AppBootScreen";
+import { getClerkErrorMessage } from "../../utils/clerkErrors";
 import {
   Box,
   Typography,
@@ -46,10 +47,13 @@ export default function LoginSignup() {
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [passwordError, setPasswordError] = useState("");
   const [newsletterOptIn, setNewsletterOptIn] = useState(false);
+  const [authError, setAuthError] = useState("");
+  const [clerkWaitedTooLong, setClerkWaitedTooLong] = useState(false);
   const { signUp, setActive } = useSignUp();
   const { signIn } = useSignIn();
   const { isLoaded, isSignedIn, getToken } = useAuth();
   const navigate = useNavigate();
+  const clerkReady = Boolean(isLoaded && (isSignUp ? signUp : signIn));
 
   const plan = useMemo(() => new URLSearchParams(location.search).get("plan"), [location.search]);
   const isPremiumIntent = plan === "premium";
@@ -74,7 +78,22 @@ export default function LoginSignup() {
     }
   }, [isLoaded, isSignedIn, postSignupDestination, navigate]);
 
+  useEffect(() => {
+    if (isLoaded) {
+      setClerkWaitedTooLong(false);
+      return undefined;
+    }
+    const timeoutId = window.setTimeout(() => setClerkWaitedTooLong(true), 8000);
+    return () => window.clearTimeout(timeoutId);
+  }, [isLoaded]);
+
   const handleGoogle = async () => {
+    const oauthClient = isSignUp ? signUp : signIn;
+    if (!oauthClient) {
+      setAuthError("Sign-in is still loading. Please wait a moment and try again.");
+      return;
+    }
+    setAuthError("");
     setIsLoading(true);
     trackSignupStarted("google", isPremiumIntent ? "premium" : "free");
     if (isSignUp) {
@@ -86,23 +105,14 @@ export default function LoginSignup() {
           ? PREMIUM_DEST
           : FREE_DEST
         : FREE_DEST;
-      if (isSignUp) {
-        await signUp.authenticateWithRedirect({
-          strategy: "oauth_google",
-          redirectUrl: "/sso-callback",
-          redirectUrlComplete,
-        });
-      } else {
-        await signIn.authenticateWithRedirect({
-          strategy: "oauth_google",
-          redirectUrl: "/sso-callback",
-          redirectUrlComplete: FREE_DEST,
-        });
-      }
+      await oauthClient.authenticateWithRedirect({
+        strategy: "oauth_google",
+        redirectUrl: "/sso-callback",
+        redirectUrlComplete,
+      });
     } catch (err) {
       console.error("Google auth error:", JSON.stringify(err, null, 2));
-      alert("Google auth failed: " + (err.errors?.[0]?.message || "Unknown error"));
-    } finally {
+      setAuthError(getClerkErrorMessage(err, "Google sign-in failed. Please try email instead."));
       setIsLoading(false);
     }
   };
@@ -114,37 +124,66 @@ export default function LoginSignup() {
   }, [location.search]);
 
   const onSignUpPress = async () => {
-    if (!signUp) return;
+    if (!signUp) {
+      setAuthError("Sign-up is still loading. Please wait a moment and try again.");
+      return;
+    }
     const trimmedEmail = emailAddress.trim();
     const trimmedPassword = password.trim();
     const trimmedConfirmPassword = confirmPassword.trim();
+    if (!trimmedEmail || !trimmedPassword) {
+      setAuthError("Enter an email and password to create an account.");
+      return;
+    }
     if (trimmedPassword !== trimmedConfirmPassword) {
       setPasswordError("Passwords do not match");
       return;
     }
     setPasswordError("");
+    setAuthError("");
     setIsLoading(true);
     trackSignupStarted("email", isPremiumIntent ? "premium" : "free");
     try {
-      await signUp.create({
+      const created = await signUp.create({
         emailAddress: trimmedEmail,
         password: trimmedPassword,
       });
-      await signUp.prepareEmailAddressVerification();
+      if (created.status === "complete") {
+        await setActive({ session: created.createdSessionId });
+        if (newsletterOptIn) {
+          try {
+            await applyNewsletterOptIn(getToken, true);
+          } catch (optInErr) {
+            console.error("Newsletter opt-in failed:", optInErr);
+          }
+        }
+        trackSignupCompleted(isPremiumIntent ? "premium" : "free");
+        navigate(postSignupDestination);
+        return;
+      }
+      await signUp.prepareEmailAddressVerification({ strategy: "email_code" });
       setPendingVerification(true);
     } catch (err) {
       console.error("Sign-up error:", JSON.stringify(err, null, 2));
-      alert("Sign-up failed: " + (err.errors?.[0]?.message || "Unknown error"));
+      setAuthError(getClerkErrorMessage(err, "Sign-up failed. Please try again."));
     } finally {
       setIsLoading(false);
     }
   };
 
   const onVerifyPress = async () => {
-    if (!signUp) return;
+    if (!signUp) {
+      setAuthError("Verification is still loading. Please wait a moment and try again.");
+      return;
+    }
+    if (!code.trim()) {
+      setAuthError("Enter the verification code from your email.");
+      return;
+    }
+    setAuthError("");
     setIsLoading(true);
     try {
-      const result = await signUp.attemptEmailAddressVerification({ code });
+      const result = await signUp.attemptEmailAddressVerification({ code: code.trim() });
       if (result.status === "complete") {
         await setActive({ session: result.createdSessionId });
         if (newsletterOptIn) {
@@ -157,20 +196,28 @@ export default function LoginSignup() {
         trackSignupCompleted(isPremiumIntent ? "premium" : "free");
         navigate(postSignupDestination);
       } else {
-        alert("Verification incomplete. Please try again.");
+        setAuthError("Verification incomplete. Please try again.");
       }
     } catch (err) {
       console.error("Verification error:", JSON.stringify(err, null, 2));
-      alert("Verification failed: " + (err.message || "Unknown error"));
+      setAuthError(getClerkErrorMessage(err, "Verification failed. Check the code and try again."));
     } finally {
       setIsLoading(false);
     }
   };
 
   const onSignInPress = async () => {
-    if (!signIn) return;
+    if (!signIn) {
+      setAuthError("Sign-in is still loading. Please wait a moment and try again.");
+      return;
+    }
     const trimmedEmail = emailAddress.trim();
     const trimmedPassword = password.trim();
+    if (!trimmedEmail || !trimmedPassword) {
+      setAuthError("Enter your email and password to sign in.");
+      return;
+    }
+    setAuthError("");
     setIsLoading(true);
     try {
       const result = await signIn.create({
@@ -181,65 +228,93 @@ export default function LoginSignup() {
         await setActive({ session: result.createdSessionId });
         navigate(FREE_DEST);
       } else if (result.status === "needs_first_factor") {
+        const emailFactor = result.supportedFirstFactors?.find(
+          (factor) => factor.strategy === "email_code"
+        );
+        if (!emailFactor?.emailAddressId) {
+          setAuthError("This account needs extra verification that isn't available here. Try Google, or reset your password.");
+          return;
+        }
         await signIn.prepareFirstFactor({
           strategy: "email_code",
-          emailAddressId: result.supportedFirstFactors.find(
-            (factor) => factor.strategy === "email_code"
-          ).emailAddressId,
+          emailAddressId: emailFactor.emailAddressId,
         });
         setPendingVerification(true);
+      } else {
+        setAuthError("Sign-in could not be completed. Please try again.");
       }
     } catch (err) {
       console.error("Sign-in error:", JSON.stringify(err, null, 2));
-      alert("Sign-in failed: " + (err.errors?.[0]?.message || "Unknown error"));
+      setAuthError(getClerkErrorMessage(err, "Sign-in failed. Please try again."));
     } finally {
       setIsLoading(false);
     }
   };
 
   const onForgotPasswordPress = async () => {
-    if (!signIn) return;
+    if (!signIn) {
+      setAuthError("Sign-in is still loading. Please wait a moment and try again.");
+      return;
+    }
     const trimmedEmail = emailAddress.trim();
+    if (!trimmedEmail) {
+      setAuthError("Enter your email address first, then tap Forgot password.");
+      return;
+    }
+    setAuthError("");
     setIsLoading(true);
     try {
       await signIn.create({
         identifier: trimmedEmail,
       });
+      const resetFactor = signIn.supportedFirstFactors?.find(
+        (factor) => factor.strategy === "reset_password_email_code"
+      );
+      if (!resetFactor?.emailAddressId) {
+        setAuthError("Password reset isn't available for this account. Try signing in with Google.");
+        return;
+      }
       await signIn.prepareFirstFactor({
         strategy: "reset_password_email_code",
-        emailAddressId: signIn.supportedFirstFactors.find(
-          (factor) => factor.strategy === "reset_password_email_code"
-        ).emailAddressId,
+        emailAddressId: resetFactor.emailAddressId,
       });
       setIsPasswordReset(true);
       setPendingVerification(true);
     } catch (err) {
       console.error("Password reset error:", JSON.stringify(err, null, 2));
-      alert("Password reset failed: (email field is empty) " + (err.errors?.[0]?.message || "Unknown error"));
+      setAuthError(getClerkErrorMessage(err, "Password reset failed. Please try again."));
     } finally {
       setIsLoading(false);
     }
   };
 
   const onResetPasswordPress = async () => {
-    if (!signIn) return;
+    if (!signIn) {
+      setAuthError("Sign-in is still loading. Please wait a moment and try again.");
+      return;
+    }
     const trimmedNewPassword = newPassword.trim();
+    if (!code.trim() || !trimmedNewPassword) {
+      setAuthError("Enter the email code and your new password.");
+      return;
+    }
+    setAuthError("");
     setIsLoading(true);
     try {
       const result = await signIn.attemptFirstFactor({
         strategy: "reset_password_email_code",
-        code,
+        code: code.trim(),
         password: trimmedNewPassword,
       });
       if (result.status === "complete") {
         await setActive({ session: result.createdSessionId });
         navigate(FREE_DEST);
       } else {
-        alert("Password reset incomplete. Please try again.");
+        setAuthError("Password reset incomplete. Please try again.");
       }
     } catch (err) {
       console.error("Password reset verification error:", JSON.stringify(err, null, 2));
-      alert("Password reset failed: " + (err.errors?.[0]?.message || "Unknown error"));
+      setAuthError(getClerkErrorMessage(err, "Password reset failed. Please try again."));
     } finally {
       setIsLoading(false);
     }
@@ -267,6 +342,8 @@ export default function LoginSignup() {
     const query = new URLSearchParams(location.search);
     const nextMode = isSignUp ? "signin" : "signup";
     query.set("mode", nextMode);
+    setAuthError("");
+    setPasswordError("");
     navigate(`/login-signup?${query.toString()}`, { replace: true });
   };
 
@@ -320,6 +397,24 @@ export default function LoginSignup() {
         }}
       >
         {!pendingVerification && <LoginSignupPulse colors={colors} />}
+        {clerkWaitedTooLong && !isLoaded && (
+          <Box sx={{ mb: 2 }}>
+            <Typography sx={{ color: colors.redAccent[400], mb: 1.5, fontSize: "0.95rem" }}>
+              Sign-in is taking longer than expected. Reload usually fixes this on mobile.
+            </Typography>
+            <Button onClick={() => window.location.reload()} sx={primaryButtonSx}>
+              Reload
+            </Button>
+          </Box>
+        )}
+        {authError && (
+          <Typography
+            role="alert"
+            sx={{ color: colors.redAccent[400], mb: 2, fontSize: "0.95rem", lineHeight: 1.5 }}
+          >
+            {authError}
+          </Typography>
+        )}
         {pendingVerification ? (
           <form onSubmit={handleVerificationSubmit}>
             <Typography
@@ -341,7 +436,12 @@ export default function LoginSignup() {
               type="text"
               value={code}
               placeholder="Verification code"
-              onChange={(e) => setCode(e.target.value)}
+              autoComplete="one-time-code"
+              inputProps={{ inputMode: "numeric", autoComplete: "one-time-code" }}
+              onChange={(e) => {
+                setCode(e.target.value);
+                if (authError) setAuthError("");
+              }}
               variant="outlined"
               sx={fieldSx}
             />
@@ -364,7 +464,7 @@ export default function LoginSignup() {
                 sx={fieldSx}
               />
             )}
-            <Button type="submit" disabled={isLoading} sx={primaryButtonSx}>
+            <Button type="submit" disabled={isLoading || !clerkReady} sx={primaryButtonSx}>
               {isLoading ? "Processing..." : isPasswordReset ? "Reset Password" : "Verify & continue"}
             </Button>
           </form>
@@ -418,7 +518,7 @@ export default function LoginSignup() {
               <>
                 <Button
                   onClick={handleGoogle}
-                  disabled={isLoading}
+                  disabled={isLoading || !clerkReady}
                   fullWidth
                   sx={{
                     ...primaryButtonSx,
@@ -438,7 +538,11 @@ export default function LoginSignup() {
                 type="email"
                 value={emailAddress}
                 placeholder="Email address"
-                onChange={(e) => setEmailAddress(e.target.value)}
+                autoComplete="email"
+                onChange={(e) => {
+                  setEmailAddress(e.target.value);
+                  if (authError) setAuthError("");
+                }}
                 variant="outlined"
                 sx={fieldSx}
               />
@@ -448,6 +552,7 @@ export default function LoginSignup() {
                 placeholder="Password"
                 onChange={(e) => setPassword(e.target.value)}
                 variant="outlined"
+                autoComplete={isSignUp ? "new-password" : "current-password"}
                 InputProps={{
                   endAdornment: (
                     <InputAdornment position="end">
@@ -464,9 +569,11 @@ export default function LoginSignup() {
                   type={showConfirmPassword ? "text" : "password"}
                   value={confirmPassword}
                   placeholder="Confirm password"
+                  autoComplete="new-password"
                   onChange={(e) => {
                     setConfirmPassword(e.target.value);
                     if (passwordError) setPasswordError("");
+                    if (authError) setAuthError("");
                   }}
                   error={!!passwordError}
                   helperText={passwordError}
@@ -486,8 +593,21 @@ export default function LoginSignup() {
                   sx={fieldSx}
                 />
               )}
-              <Button type="submit" disabled={isLoading} fullWidth sx={{ ...primaryButtonSx, marginBottom: "16px" }}>
-                {isLoading ? "Processing..." : isSignUp ? "Create account" : "Sign in"}
+              {isSignUp && (
+                <Box
+                  id="clerk-captcha"
+                  data-cl-theme="dark"
+                  data-cl-size="flexible"
+                  sx={{ mb: 2, display: "flex", justifyContent: "center" }}
+                />
+              )}
+              <Button
+                type="submit"
+                disabled={isLoading || !clerkReady}
+                fullWidth
+                sx={{ ...primaryButtonSx, marginBottom: "16px" }}
+              >
+                {isLoading ? "Processing..." : !clerkReady ? "Loading..." : isSignUp ? "Create account" : "Sign in"}
               </Button>
             </form>
 
@@ -516,7 +636,7 @@ export default function LoginSignup() {
               <Typography sx={{ color: colors.grey[300], marginTop: "16px", fontSize: "0.95rem" }}>
                 <Button
                   onClick={handleGoogle}
-                  disabled={isLoading}
+                  disabled={isLoading || !clerkReady}
                   sx={{ color: colors.greenAccent[500], textTransform: "none", fontSize: "0.95rem" }}
                 >
                   Sign in with Google

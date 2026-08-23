@@ -19,6 +19,7 @@ import HundredDayWindow from "./scenes/HundredDayWindow";
 import PublicChartGallery from "./scenes/PublicChartGallery";
 import SeoLandingPage from "./scenes/seo/SeoLandingPage";
 import LoginSignup from "./scenes/LoginSignup";
+import SSOCallback from "./scenes/LoginSignup/SSOCallback";
 import NewsletterUnsubscribe from "./scenes/NewsletterUnsubscribe";
 import { applyPendingNewsletterOptIn } from "./utils/newsletterOptIn";
 import useIsMobile from "./hooks/useIsMobile";
@@ -124,6 +125,7 @@ export const PUBLIC_ROUTE_PATHS = [
   HOME_PATH,
   "/splash", // legacy; 301 + client redirect to HOME_PATH
   "/login-signup",
+  "/sso-callback",
   "/newsletter/unsubscribe",
   "/chart-gallery",
   "/bitcoin-whitepaper",
@@ -138,6 +140,7 @@ const appRoutes = [
   { path: HOME_PATH, element: <SplashPage />, public: true },
   { path: "/splash", element: <Navigate to={HOME_PATH} replace />, public: true },
   { path: "/login-signup", element: <LoginSignup />, public: true },
+  { path: "/sso-callback", element: <SSOCallback />, public: true },
   { path: "/newsletter/unsubscribe", element: <NewsletterUnsubscribe />, public: true },
   { path: "/chart-gallery", element: <PublicChartGallery />, public: true },
   { path: "/bitcoin-whitepaper", element: <BitcoinWhitepaper />, public: true },
@@ -381,10 +384,12 @@ const AppContent = memo(() => {
   const isDashboardTopbar = location.pathname === "/dashboard";
   const isSplashPage = location.pathname === HOME_PATH;
   const isLoginSignupPage = location.pathname === "/login-signup";
+  const isSsoCallbackPage = location.pathname === "/sso-callback";
   const seoLandingPaths = ["/bitcoin-analytics", "/on-chain-metrics", "/crypto-charts-tools"];
   const isStandalonePublicPage =
     isSplashPage ||
     isLoginSignupPage ||
+    isSsoCallbackPage ||
     location.pathname === "/newsletter/unsubscribe" ||
     location.pathname === "/bitcoin-whitepaper" ||
     location.pathname === "/100-day-window" ||
