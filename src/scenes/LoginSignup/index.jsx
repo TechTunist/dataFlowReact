@@ -3,6 +3,7 @@ import { useSignUp, useSignIn, useAuth } from "@clerk/clerk-react";
 import { useNavigate, useLocation } from "react-router-dom";
 import AppBootScreen from "../../components/AppBootScreen";
 import { getClerkErrorMessage } from "../../utils/clerkErrors";
+import { useClerkLoadRecovery } from "../../hooks/useClerkLoadRecovery";
 import {
   Box,
   Typography,
@@ -48,10 +49,12 @@ export default function LoginSignup() {
   const [passwordError, setPasswordError] = useState("");
   const [newsletterOptIn, setNewsletterOptIn] = useState(false);
   const [authError, setAuthError] = useState("");
-  const [clerkWaitedTooLong, setClerkWaitedTooLong] = useState(false);
   const { signUp, setActive } = useSignUp();
   const { signIn } = useSignIn();
   const { isLoaded, isSignedIn, getToken } = useAuth();
+  const { stuck: clerkWaitedTooLong, hardReload } = useClerkLoadRecovery(isLoaded, {
+    enableAutoRecover: true,
+  });
   const navigate = useNavigate();
   const clerkReady = Boolean(isLoaded && (isSignUp ? signUp : signIn));
 
@@ -77,15 +80,6 @@ export default function LoginSignup() {
       navigate(postSignupDestination, { replace: true });
     }
   }, [isLoaded, isSignedIn, postSignupDestination, navigate]);
-
-  useEffect(() => {
-    if (isLoaded) {
-      setClerkWaitedTooLong(false);
-      return undefined;
-    }
-    const timeoutId = window.setTimeout(() => setClerkWaitedTooLong(true), 8000);
-    return () => window.clearTimeout(timeoutId);
-  }, [isLoaded]);
 
   const handleGoogle = async () => {
     const oauthClient = isSignUp ? signUp : signIn;
@@ -402,7 +396,7 @@ export default function LoginSignup() {
             <Typography sx={{ color: colors.redAccent[400], mb: 1.5, fontSize: "0.95rem" }}>
               Sign-in is taking longer than expected. Reload usually fixes this on mobile.
             </Typography>
-            <Button onClick={() => window.location.reload()} sx={primaryButtonSx}>
+            <Button onClick={hardReload} sx={primaryButtonSx}>
               Reload
             </Button>
           </Box>

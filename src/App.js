@@ -323,12 +323,15 @@ const AuthWrapper = memo(() => {
   const { isLoaded, isSignedIn, getToken } = useAuth();
   const location = useLocation();
   const isPublicRoute = PUBLIC_ROUTE_PATHS.includes(location.pathname);
+  const isAuthPage =
+    location.pathname === "/login-signup" || location.pathname === "/sso-callback";
   // Soft-lock guard: browser wake / hung Clerk session revalidation used to leave
   // this gate on AppBootScreen forever until a manual refresh.
-  // Public routes render without waiting for Clerk — do not auto-reload them.
+  // Marketing public pages render without waiting for Clerk — do not auto-reload them.
+  // Login / SSO still need Clerk, so recover there even though they are public.
   const { stuck: clerkLoadStuck, hardReload } = useClerkLoadRecovery(
     DEV_BYPASS_AUTH || isLoaded,
-    { enableAutoRecover: !isPublicRoute }
+    { enableAutoRecover: !isPublicRoute || isAuthPage }
   );
 
   // Register token getter once on mount (reads live Clerk session each call).
@@ -519,15 +522,11 @@ const App = memo(() => {
     markAppMounted();
   }, []);
 
-  // Only pass the custom domain prop when using a production/live Clerk key.
-  // Dev/test keys (pk_test_*) work better without it (or with their accounts.dev domain).
-  const isProdKey = PUBLISHABLE_KEY && PUBLISHABLE_KEY.startsWith('pk_live_');
-  const clerkProps = {
-    publishableKey: PUBLISHABLE_KEY,
-    ...(isProdKey ? { domain: 'clerk.cryptological.app' } : {}),
-  };
+  // Do not pass `domain` here. That prop is for Clerk satellite apps.
+  // The live publishable key already points at clerk.cryptological.app (FAPI).
+  // Passing domain on the primary site can leave isLoaded false forever on mobile.
   return (
-    <ClerkProvider {...clerkProps}>
+    <ClerkProvider publishableKey={PUBLISHABLE_KEY}>
       <AuthWrapper />
     </ClerkProvider>
   );

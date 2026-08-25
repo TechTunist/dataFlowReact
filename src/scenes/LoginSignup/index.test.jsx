@@ -30,6 +30,15 @@ jest.mock("../../utils/newsletterOptIn", () => ({
   setPendingNewsletterOptIn: jest.fn(),
 }));
 
+const mockHardReload = jest.fn();
+const mockUseClerkLoadRecovery = jest.fn(() => ({
+  stuck: false,
+  hardReload: mockHardReload,
+}));
+jest.mock("../../hooks/useClerkLoadRecovery", () => ({
+  useClerkLoadRecovery: (...args) => mockUseClerkLoadRecovery(...args),
+}));
+
 const theme = createTheme({ palette: { mode: "dark" } });
 
 function renderSignup(path = "/login-signup?mode=signup") {
@@ -67,6 +76,10 @@ describe("LoginSignup email path", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     window.alert = jest.fn();
+    mockUseClerkLoadRecovery.mockReturnValue({
+      stuck: false,
+      hardReload: mockHardReload,
+    });
   });
 
   test("shows captcha widget and allows create when Clerk is ready", () => {
@@ -74,6 +87,19 @@ describe("LoginSignup email path", () => {
     const { container } = renderSignup();
     expect(container.querySelector("#clerk-captcha")).not.toBeNull();
     expect(screen.getByRole("button", { name: "Create account" })).toBeEnabled();
+  });
+
+  test("hard-reloads when Clerk stays unloaded on mobile", () => {
+    mockUseSignUp.mockReturnValue({ signUp: undefined, setActive: mockSetActive });
+    mockUseSignIn.mockReturnValue({ signIn: undefined });
+    mockUseAuth.mockReturnValue({ isLoaded: false, isSignedIn: false, getToken: jest.fn() });
+    mockUseClerkLoadRecovery.mockReturnValue({
+      stuck: true,
+      hardReload: mockHardReload,
+    });
+    renderSignup();
+    fireEvent.click(screen.getByRole("button", { name: "Reload" }));
+    expect(mockHardReload).toHaveBeenCalled();
   });
 
   test("does not silently no-op before Clerk loads", () => {
