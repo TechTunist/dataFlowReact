@@ -107,7 +107,7 @@ export const HIDE_TOPBAR_ROUTES = Object.keys(routeToChartId);
 export const getTitleAndSubtitle = (pathname, isMobile = false) => {
   switch (pathname) {
     case "/dashboard":
-      return { title: "Dashboard", subtitle: "All charts" };
+      return { title: "Dashboard", subtitle: isMobile ? "Today's brief" : "Today's brief, then the charts you actually reopen" };
     case "/bitcoin":
       return { title: "Bitcoin", subtitle: "Historical Chart" };
     case "/bitcoin-dominance":

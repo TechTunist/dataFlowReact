@@ -23,7 +23,7 @@ const STORAGE_KEY = 'cryptological_first_win_dismissed_v1';
 const STEPS = [
   {
     title: 'Open Bitcoin Risk Colour',
-    text: 'See where BTC sits in historical risk bands, the core cycle map.',
+    text: 'See where BTC sits in historical risk bands, the core cycle map the brief is built from.',
     to: '/risk-color',
     cta: 'Open risk colour',
   },
@@ -34,8 +34,8 @@ const STEPS = [
     cta: 'Open DCA simulator',
   },
   {
-    title: 'Browse the chart gallery',
-    text: '80+ charts across risk, macro, alts, and stocks. Star favourites for your dashboard.',
+    title: 'Star charts onto this page',
+    text: 'The brief changes every day. Pin two or three charts you will actually reopen underneath it.',
     to: '/charts',
     cta: 'Browse charts',
   },
@@ -108,8 +108,8 @@ const FirstWinOnboarding = ({ colors }) => {
           </Typography>
           <Typography sx={{ color: colors.grey[300], mb: 2.5, maxWidth: 720 }}>
             {promoActive
-              ? 'Full access is currently free with your account. Three quick wins to feel the product in under five minutes:'
-              : 'Three quick wins to feel the product in under five minutes:'}
+              ? 'Full access is currently free with your account. Today\'s brief is the daily check-in; these three wins make the rest of the app stick:'
+              : 'Today\'s brief is the daily check-in. Three quick wins so the rest of the app is not a one-session tour:'}
           </Typography>
         </Box>
         <Grid container spacing={2}>

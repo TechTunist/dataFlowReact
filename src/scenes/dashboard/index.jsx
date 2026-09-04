@@ -69,6 +69,7 @@ import TailCurvature from "../../components/TailCurvature";
 import SahmRecessionIndicator from "../../components/SahmRecessionIndicator";
 import FirstWinOnboarding from "../../components/marketing/FirstWinOnboarding";
 import WelcomeSignupBanner from "../../components/marketing/WelcomeSignupBanner";
+import DailyBriefing from "../../components/DailyBriefing";
 import { useChartData } from '../../hooks/useChartData';
 
 const chartConfig = [
@@ -333,6 +334,7 @@ const Dashboard = memo(({ isMobile, isSidebar }) => {
       ...(isMobile ? { maxWidth: "100%", overflow: "hidden", boxSizing: "border-box" } : {}),
     }}>
       <WelcomeSignupBanner colors={colors} />
+      <DailyBriefing colors={colors} />
       <FirstWinOnboarding colors={colors} />
       <Snackbar
         open={!!error}
@@ -362,7 +364,7 @@ const Dashboard = memo(({ isMobile, isSidebar }) => {
       {favoriteCharts.length === 0 ? (
         <Box textAlign="center">
           <Typography variant="h5" color={colors.grey[100]} mb={2}>
-            To populate your dashboard, use the sidebar to find your favourite charts and click the star in the top right corner.
+            The brief above is the daily check-in. Star charts you actually reopen so they pin underneath — the full catalog does not change enough day to day to be the homepage.
           </Typography>
           <Link to="/charts" style={{ textDecoration: "none" }}>
             <Button
@@ -408,6 +410,10 @@ const Dashboard = memo(({ isMobile, isSidebar }) => {
           </Box>
         </Box>
       ) : (
+        <>
+        <Typography variant="h5" color={colors.grey[100]} mb={2} fontWeight={700}>
+          Pinned charts
+        </Typography>
         <Grid container spacing={4} sx={isMobile ? { width: "100%", maxWidth: "100%", boxSizing: "border-box" } : undefined}>
           {favoriteCharts
             .map((chartId) => chartConfig.find((chart) => chart.id === chartId))
@@ -428,6 +434,7 @@ const Dashboard = memo(({ isMobile, isSidebar }) => {
               />
             ))}
         </Grid>
+        </>
       )}
     </Box>
   );
