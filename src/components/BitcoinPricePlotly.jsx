@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import Plot from 'react-plotly.js';
+import Plot from './PlotlyChart';
 import { useTheme } from "@mui/material";
 import { tokens } from "../theme"; // Ensure the path matches your project structure
 import { useChartData, useChartDataActions } from '../hooks/useChartData';

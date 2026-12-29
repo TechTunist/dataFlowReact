@@ -874,11 +874,27 @@ export async function loadOnchainMetrics({
   }
 }
 
-/** Last-value lookup helper for sparse daily maps (indicator join). */
-function lookupPrior(map, date) {
-  if (map.has(date)) return map.get(date);
-  const prior = [...map.keys()].reverse().find((d) => d < date);
-  return prior != null ? map.get(prior) : undefined;
+/**
+ * O(N + M) sorted-pointer LOCF helper for building a date-aligned array from a sorted date map.
+ * Replaces repeated O(M) `[...map.keys()].reverse().find(...)` scans.
+ */
+function buildSortedLocfLookup(map) {
+  const entries = [...map.entries()].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+  return (date) => {
+    let lo = 0;
+    let hi = entries.length - 1;
+    let best = -1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (entries[mid][0] <= date) {
+        best = mid;
+        lo = mid + 1;
+      } else {
+        hi = mid - 1;
+      }
+    }
+    return best >= 0 ? entries[best][1] : undefined;
+  };
 }
 
 /**
@@ -902,11 +918,11 @@ export function buildBtcYieldRecessionSeries({
     currentDateObj.setDate(currentDateObj.getDate() + 1);
   }
 
-  const btcMap = new Map((btcData || []).map((d) => [d.date, parseFloat(d.close)]));
-  const t10y2yMap = new Map((t10y2yData || []).map((d) => [d.date, parseFloat(d.value)]));
-  const usrecdMap = new Map((usrecdData || []).map((d) => [d.date, parseInt(d.value, 10)]));
-  const fedFundsMap = new Map((fedFundsData || []).map((d) => [d.date, parseFloat(d.value)]));
-  const m2Map = new Map((m2Data || []).map((d) => [d.date, parseFloat(d.value)]));
+  const btcLookup = buildSortedLocfLookup(new Map((btcData || []).map((d) => [d.date, parseFloat(d.close)])));
+  const t10y2yLookup = buildSortedLocfLookup(new Map((t10y2yData || []).map((d) => [d.date, parseFloat(d.value)])));
+  const usrecdLookup = buildSortedLocfLookup(new Map((usrecdData || []).map((d) => [d.date, parseInt(d.value, 10)])));
+  const fedFundsLookup = buildSortedLocfLookup(new Map((fedFundsData || []).map((d) => [d.date, parseFloat(d.value)])));
+  const m2Lookup = buildSortedLocfLookup(new Map((m2Data || []).map((d) => [d.date, parseFloat(d.value)])));
 
   const m2GrowthMap = new Map();
   dateRange.forEach((date) => {
@@ -914,27 +930,22 @@ export function buildBtcYieldRecessionSeries({
     const oneYearAgo = new Date(dateObj);
     oneYearAgo.setFullYear(dateObj.getFullYear() - 1);
     const oneYearAgoDate = oneYearAgo.toISOString().split('T')[0];
-    const currentM2 = lookupPrior(m2Map, date);
-    const pastM2 = lookupPrior(m2Map, oneYearAgoDate);
+    const currentM2 = m2Lookup(date);
+    const pastM2 = m2Lookup(oneYearAgoDate);
     if (currentM2 && pastM2) {
       m2GrowthMap.set(date, ((currentM2 - pastM2) / pastM2) * 100);
     }
   });
-
-  // LOCF recession flag onto every calendar day
-  const usrecdFilled = new Map();
-  dateRange.forEach((date) => {
-    usrecdFilled.set(date, lookupPrior(usrecdMap, date) || 0);
-  });
+  const m2GrowthLookup = buildSortedLocfLookup(m2GrowthMap);
 
   return dateRange
     .map((date) => ({
       date,
-      btc: lookupPrior(btcMap, date),
-      t10y2y: lookupPrior(t10y2yMap, date),
-      fedFunds: lookupPrior(fedFundsMap, date),
-      m2Growth: lookupPrior(m2GrowthMap, date),
-      usrecd: usrecdFilled.get(date) || 0,
+      btc: btcLookup(date),
+      t10y2y: t10y2yLookup(date),
+      fedFunds: fedFundsLookup(date),
+      m2Growth: m2GrowthLookup(date),
+      usrecd: usrecdLookup(date) || 0,
     }))
     .filter(
       (d) =>
@@ -968,22 +979,21 @@ export async function loadBtcYieldRecessionIndicator({
     const headers = await getAuthHeaders({ maxRetries: 1, delayMs: 200 });
     const fetchOpts = { headers };
 
-    const [btcResponse, t10y2yResponse, usrecdResponse, fedFundsResponse, m2Response] =
-      await Promise.all([
-        fetch(apiUrl('/api/btc/price/'), fetchOpts),
-        fetch(apiUrl('/api/series/T10Y2Y/observations/'), fetchOpts),
-        fetch(apiUrl('/api/series/USRECD/observations/'), fetchOpts),
-        fetch(apiUrl('/api/us-interest/'), fetchOpts),
-        fetch(apiUrl('/api/series/M2SL/observations/'), fetchOpts),
-      ]);
-
-    const [btcData, t10y2yData, usrecdData, fedFundsData, m2Data] = await Promise.all([
-      btcResponse.json(),
-      t10y2yResponse.json(),
-      usrecdResponse.json(),
-      fedFundsResponse.json(),
-      m2Response.json(),
+    const responses = await Promise.all([
+      fetch(apiUrl('/api/btc/price/'), fetchOpts),
+      fetch(apiUrl('/api/series/T10Y2Y/observations/'), fetchOpts),
+      fetch(apiUrl('/api/series/USRECD/observations/'), fetchOpts),
+      fetch(apiUrl('/api/us-interest/'), fetchOpts),
+      fetch(apiUrl('/api/series/M2SL/observations/'), fetchOpts),
     ]);
+    const failed = responses.find((r) => !r.ok);
+    if (failed) {
+      throw new Error(`Indicator source request failed: HTTP ${failed.status}`);
+    }
+
+    const [btcData, t10y2yData, usrecdData, fedFundsData, m2Data] = await Promise.all(
+      responses.map((r) => r.json())
+    );
 
     const combinedData = buildBtcYieldRecessionSeries({
       btcData,

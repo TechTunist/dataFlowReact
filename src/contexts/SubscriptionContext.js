@@ -140,8 +140,11 @@ export const SubscriptionProvider = ({ children }) => {
   useEffect(() => {
     if (DEV_BYPASS_AUTH || !isSignedIn) return undefined;
 
+    const VISIBILITY_COOLDOWN_MS = 60_000;
+    let lastCheckedAt = Date.now();
     const onVisibilityChange = () => {
-      if (document.visibilityState === 'visible') {
+      if (document.visibilityState === 'visible' && Date.now() - lastCheckedAt >= VISIBILITY_COOLDOWN_MS) {
+        lastCheckedAt = Date.now();
         fetchSubscriptionStatus();
       }
     };
@@ -166,7 +169,9 @@ export const SubscriptionProvider = ({ children }) => {
     if (DEV_BYPASS_AUTH) return undefined;
 
     const delayMs = getPromoRefetchDelayMs(subscriptionStatus);
-    if (delayMs == null) return undefined;
+    // Avoid 32-bit setTimeout overflow (>24.85 days fires immediately); active promo polling covers longer windows.
+    const MAX_SAFE_TIMEOUT_MS = 24 * 60 * 60 * 1000;
+    if (delayMs == null || delayMs > MAX_SAFE_TIMEOUT_MS) return undefined;
 
     const timeoutId = window.setTimeout(() => {
       fetchSubscriptionStatus();

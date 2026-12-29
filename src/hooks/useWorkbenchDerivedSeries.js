@@ -71,7 +71,7 @@ export function useWorkbenchDerivedSeries({
       if (map1.has(t)) last1 = map1.get(t);
       if (map2.has(t)) last2 = map2.get(t);
 
-      if (last1 !== null && last2 !== 0) {
+      if (last1 !== null && last2 !== null) {
         let v;
         switch (op) {
           case '+': v = last1 + last2; break;

@@ -25,6 +25,7 @@ export function useWorkbenchPersistence({
   const { isSignedIn, getToken } = useAuth();
   const { user } = useUser();
   const hasLoadedWorkbench = useRef(false);
+  const isHydratingRef = useRef(false);
   const saveTimeoutRef = useRef(null);
   const isDirtyRef = useRef(false);
   const saveFnRef = useRef(null);
@@ -87,11 +88,19 @@ export function useWorkbenchPersistence({
   }, [saveWorkbenchState]);
 
   useEffect(() => {
+    let cancelled = false;
     const loadWorkbench = async () => {
-      if (hasLoadedWorkbench.current || isDashboard || !isSignedIn || !user) {
+      if (hasLoadedWorkbench.current) return;
+      if (isDashboard) {
         hasLoadedWorkbench.current = true;
         return;
       }
+      // Wait for Clerk auth/user hydration before marking loaded; otherwise auto-save
+      // would clobber the user's saved Workbench state with empty defaults.
+      if (!isSignedIn || !user) {
+        return;
+      }
+      isHydratingRef.current = true;
       try {
         const token = await getToken();
         const response = await fetch(apiUrl('/api/user-settings/get/'), {
@@ -101,7 +110,7 @@ export function useWorkbenchPersistence({
             'Content-Type': 'application/json',
           },
         });
-        if (response.ok) {
+        if (!cancelled && response.ok) {
           const data = await response.json();
           if (data.workbenchState) {
             const ws = data.workbenchState;
@@ -161,17 +170,25 @@ export function useWorkbenchPersistence({
               setScaleModeState(ws.scaleMode);
             }
             setTimeout(() => {
-              if (derivedHook.recomputeAllDerived) derivedHook.recomputeAllDerived();
+              if (!cancelled && derivedHook.recomputeAllDerived) derivedHook.recomputeAllDerived();
             }, 250);
           }
         }
       } catch (err) {
         console.warn('Could not load workbench state (using current):', err);
       } finally {
-        hasLoadedWorkbench.current = true;
+        if (!cancelled) {
+          hasLoadedWorkbench.current = true;
+          setTimeout(() => {
+            isHydratingRef.current = false;
+          }, 0);
+        }
       }
     };
     loadWorkbench();
+    return () => {
+      cancelled = true;
+    };
   }, [isDashboard, isSignedIn, user, getToken]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Recompute derived after restore when base series arrive
@@ -197,7 +214,7 @@ export function useWorkbenchPersistence({
 
   // Debounced auto-save
   useEffect(() => {
-    if (!hasLoadedWorkbench.current || isDashboard) return;
+    if (!hasLoadedWorkbench.current || isHydratingRef.current || isDashboard) return;
     isDirtyRef.current = true;
     if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
     const snapshot = { ...(latestWorkbenchStateRef.current || getCurrentWorkbenchState()) };

@@ -26,6 +26,11 @@
       "source": "/splash",
       "destination": "/",
       "permanent": true
+    },
+    {
+      "source": "/100-day-window",
+      "destination": "/",
+      "permanent": true
     }
   ],
   "rewrites": [

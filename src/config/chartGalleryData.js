@@ -497,7 +497,7 @@ export const chartSections = {
         image: '/assets/tail-curvature.png',
       },
       {
-        path: "/sahm-recession-indicator",
+        path: "/fred/sahm-recession-indicator",
         title: "Sahm Rule",
         description: "Metric that signals a U.S. recession",
         image: '/assets/sahm-rule.png',

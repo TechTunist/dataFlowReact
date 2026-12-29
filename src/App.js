@@ -15,7 +15,6 @@ import { CssBaseline, ThemeProvider } from "@mui/material";
 import { ColorModeContext, useMode } from "./theme";
 import SplashPage from "./scenes/splash";
 import BitcoinWhitepaper from "./scenes/BitcoinWhitepaper";
-import HundredDayWindow from "./scenes/HundredDayWindow";
 import PublicChartGallery from "./scenes/PublicChartGallery";
 import SeoLandingPage from "./scenes/seo/SeoLandingPage";
 import LoginSignup from "./scenes/LoginSignup";
@@ -34,35 +33,35 @@ import restrictToPaidSubscription from './scenes/RestrictToPaid';
 import DataFreshnessBanner from './components/marketing/DataFreshnessBanner';
 import { useClerkLoadRecovery } from './hooks/useClerkLoadRecovery';
 
-// Core components still directly referenced (kept minimal after route refactor)
-import BitcoinPrice from "./components/BitcoinPrice";
-import TotalMarketCap from "./components/TotalMarketCap";
-import MarketCapDifference from "./components/TotalMarketCapDifference";
-import TailCurvature from "./components/TailCurvature";
-import BitcoinTransactionFees from "./components/BitcoinTransactionFees";
-import BitcoinDominance from "./components/BitcoinDominance";
-import Risk from "./components/BitcoinRisk";
-import EthereumRisk from "./components/EthereumRisk";
-import PiCycleTop from "./components/PiCycleTop";
-import FearAndGreed from "./components/FearAndGreed";
-import BitcoinLogRegression from "./components/BitcoinLogRegression";
-import BitcoinRiskColor from "./components/BitcoinRiskColor";
-import AssetRiskBandDuration from "./components/RiskTimeInBands";
-import AltcoinPrice from "./components/AltcoinPrice";
-import StockPrice from "./components/StockPrice";
-import StockRisk from "./components/StockRisk";
-import StockRiskColor from "./components/StockRiskColor";
-import AltcoinRisk from "./components/AltcoinRisk";
-import MarketCycles from "./components/MarketCycles";
-import FearAndGreedChart from "./components/FearAndGreedChart";
-import UsInflationChart from "./components/UsInflation";
-import UsInterestChart from "./components/UsInterest";
-import UsInitialClaimsChart from "./components/UsInitialClaims";
-import UsCombinedMacroChart from "./components/UsCombinedMacro";
-import FredSeriesChart from "./components/FredSeriesChart";
-import SP500ROI from "./components/SP500ROI";
-import Total2Chart from "./components/Total2Marketcap";
-import Total3Chart from "./components/Total3Marketcap";
+// Lazy-load all chart components so the initial main bundle stays slim on public pages
+const BitcoinPrice = lazyWithRetry(() => import("./components/BitcoinPrice"));
+const TotalMarketCap = lazyWithRetry(() => import("./components/TotalMarketCap"));
+const MarketCapDifference = lazyWithRetry(() => import("./components/TotalMarketCapDifference"));
+const TailCurvature = lazyWithRetry(() => import("./components/TailCurvature"));
+const BitcoinTransactionFees = lazyWithRetry(() => import("./components/BitcoinTransactionFees"));
+const BitcoinDominance = lazyWithRetry(() => import("./components/BitcoinDominance"));
+const Risk = lazyWithRetry(() => import("./components/BitcoinRisk"));
+const EthereumRisk = lazyWithRetry(() => import("./components/EthereumRisk"));
+const PiCycleTop = lazyWithRetry(() => import("./components/PiCycleTop"));
+const FearAndGreed = lazyWithRetry(() => import("./components/FearAndGreed"));
+const BitcoinLogRegression = lazyWithRetry(() => import("./components/BitcoinLogRegression"));
+const BitcoinRiskColor = lazyWithRetry(() => import("./components/BitcoinRiskColor"));
+const AssetRiskBandDuration = lazyWithRetry(() => import("./components/RiskTimeInBands"));
+const AltcoinPrice = lazyWithRetry(() => import("./components/AltcoinPrice"));
+const StockPrice = lazyWithRetry(() => import("./components/StockPrice"));
+const StockRisk = lazyWithRetry(() => import("./components/StockRisk"));
+const StockRiskColor = lazyWithRetry(() => import("./components/StockRiskColor"));
+const AltcoinRisk = lazyWithRetry(() => import("./components/AltcoinRisk"));
+const MarketCycles = lazyWithRetry(() => import("./components/MarketCycles"));
+const FearAndGreedChart = lazyWithRetry(() => import("./components/FearAndGreedChart"));
+const UsInflationChart = lazyWithRetry(() => import("./components/UsInflation"));
+const UsInterestChart = lazyWithRetry(() => import("./components/UsInterest"));
+const UsInitialClaimsChart = lazyWithRetry(() => import("./components/UsInitialClaims"));
+const UsCombinedMacroChart = lazyWithRetry(() => import("./components/UsCombinedMacro"));
+const FredSeriesChart = lazyWithRetry(() => import("./components/FredSeriesChart"));
+const SP500ROI = lazyWithRetry(() => import("./components/SP500ROI"));
+const Total2Chart = lazyWithRetry(() => import("./components/Total2Marketcap"));
+const Total3Chart = lazyWithRetry(() => import("./components/Total3Marketcap"));
 
 // Dev escape hatch - set REACT_APP_DEV_BYPASS_AUTH=true in .env.local
 // (or .env) to develop charts and data features without any Clerk authentication.
@@ -129,7 +128,7 @@ export const PUBLIC_ROUTE_PATHS = [
   "/newsletter/unsubscribe",
   "/chart-gallery",
   "/bitcoin-whitepaper",
-  "/100-day-window",
+  "/100-day-window", // retired; 301 + client redirect to HOME_PATH
   "/bitcoin-analytics",
   "/on-chain-metrics",
   "/crypto-charts-tools",
@@ -144,7 +143,7 @@ const appRoutes = [
   { path: "/newsletter/unsubscribe", element: <NewsletterUnsubscribe />, public: true },
   { path: "/chart-gallery", element: <PublicChartGallery />, public: true },
   { path: "/bitcoin-whitepaper", element: <BitcoinWhitepaper />, public: true },
-  { path: "/100-day-window", element: <HundredDayWindow />, public: true },
+  { path: "/100-day-window", element: <Navigate to={HOME_PATH} replace />, public: true },
   { path: "/bitcoin-analytics", element: <SeoLandingPage />, public: true },
   { path: "/on-chain-metrics", element: <SeoLandingPage />, public: true },
   { path: "/crypto-charts-tools", element: <SeoLandingPage />, public: true },
@@ -273,6 +272,17 @@ const appRoutes = [
   { path: "*", element: <Navigate to="/dashboard" replace /> },
 ];
 
+// Cache wrapped paid components so createRouteElement returns a stable component
+// identity across AppContent re-renders (prevents unmounting/remounting paid charts
+// whenever the sidebar, theme, or shell state updates).
+const paidComponentCache = new WeakMap();
+function getPaidComponent(Comp) {
+  if (!paidComponentCache.has(Comp)) {
+    paidComponentCache.set(Comp, restrictToPaidSubscription(Comp));
+  }
+  return paidComponentCache.get(Comp);
+}
+
 // Helper to turn a route config entry into the correct React element with wrappers
 function createRouteElement(route, context = {}) {
   let el;
@@ -284,7 +294,7 @@ function createRouteElement(route, context = {}) {
     const props = typeof route.props === "function" ? route.props(context) : (route.props || {});
 
     if (route.useBasicChart) {
-      const ChartComp = route.requirePaid ? restrictToPaidSubscription(Comp) : Comp;
+      const ChartComp = route.requirePaid ? getPaidComponent(Comp) : Comp;
       el = <BasicChart ChartComponent={ChartComp} {...(route.basicChartProps || {})} {...props} />;
     } else {
       // For non-basic-chart routes, apply paid restriction (if any) to the *component*
@@ -292,7 +302,7 @@ function createRouteElement(route, context = {}) {
       // passing an already-created element to restrictToPaidSubscription().
       let CompToUse = Comp;
       if (route.requirePaid) {
-        CompToUse = restrictToPaidSubscription(Comp);
+        CompToUse = getPaidComponent(Comp);
       }
       el = <CompToUse {...props} />;
     }
@@ -395,26 +405,30 @@ const AppContent = memo(() => {
     isSsoCallbackPage ||
     location.pathname === "/newsletter/unsubscribe" ||
     location.pathname === "/bitcoin-whitepaper" ||
-    location.pathname === "/100-day-window" ||
     location.pathname === "/chart-gallery" ||
     seoLandingPaths.includes(location.pathname);
   // Memoize theme and colorMode to prevent unnecessary updates
   const memoizedTheme = useMemo(() => theme, [theme]);
   const memoizedColorMode = useMemo(() => colorMode, [colorMode]);
-  // Initialize stripePromise and handle loading/error states
+  // Lazy-load Stripe only when visiting /subscription so ad/tracking blockers
+  // (Brave Shields, Firefox Strict, uBlock, Pi-hole) never crash unrelated pages.
   const [stripe, setStripe] = useState(null);
-  const [stripeError, setStripeError] = useState(null);
   useEffect(() => {
-    const initializeStripe = async () => {
-      try {
-        const stripeInstance = await loadStripe(stripePublishableKey);
-        setStripe(stripeInstance);
-      } catch (error) {
-        setStripeError(error.message);
-      }
+    if (stripe || location.pathname !== "/subscription") return;
+    let cancelled = false;
+    loadStripe(stripePublishableKey)
+      .then((stripeInstance) => {
+        if (!cancelled && stripeInstance) {
+          setStripe(stripeInstance);
+        }
+      })
+      .catch((error) => {
+        console.warn("Stripe failed to load (may be blocked by privacy extension):", error?.message || error);
+      });
+    return () => {
+      cancelled = true;
     };
-    initializeStripe();
-  }, []);
+  }, [location.pathname, stripe]);
   useEffect(() => {
     setIsSidebar(!isMobile);
   }, [isMobile]);
@@ -425,12 +439,6 @@ const AppContent = memo(() => {
   const shouldRenderTopbar = !isStandalonePublicPage && !isUserMenuPage && !shouldHideTopbar;
   const showMobileChartChrome =
     isMobile && shouldHideTopbar && !isStandalonePublicPage && !isUserMenuPage;
-  // Display Stripe initialization error if present
-  // In dev bypass mode we don't want Stripe failures (e.g. tracking blockers in Firefox private mode)
-  // to prevent the rest of the app from working.
-  if (stripeError && !DEV_BYPASS_AUTH) {
-    return <div>Error loading Stripe: {stripeError}</div>;
-  }
   return (
     <StripeContext.Provider value={stripe}>
       <ColorModeContext.Provider value={memoizedColorMode}>

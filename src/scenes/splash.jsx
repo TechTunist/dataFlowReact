@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { Suspense } from 'react';
+import { lazyWithRetry } from '../utils/lazyWithRetry';
 import {
   Box,
   Button,
@@ -27,10 +28,8 @@ import { Link } from 'react-router-dom';
 import TrackedSignupLink from '../components/marketing/TrackedSignupLink';
 import ScrollHint from '../components/marketing/ScrollHint';
 import StickySignupCta from '../components/marketing/StickySignupCta';
-import HundredDayWindowBanner, { HUNDRED_DAY_WINDOW_BANNER_HEIGHT } from '../components/marketing/HundredDayWindowBanner';
 import InspirationLogos from '../components/marketing/InspirationLogos';
 import ChartPreviewLink from '../components/marketing/ChartPreviewLink';
-import SplashRiskColorPreview from '../components/marketing/SplashRiskColorPreview';
 import OpenAccessPromoBanner from '../components/marketing/OpenAccessPromoBanner';
 import PromoPriceDisplay from '../components/marketing/PromoPriceDisplay';
 import {
@@ -43,6 +42,7 @@ import {
 } from '../config/openAccessPromo';
 import { gallerySectionHref } from '../config/gallerySectionUtils';
 
+const SplashRiskColorPreview = lazyWithRetry(() => import('../components/marketing/SplashRiskColorPreview'));
 const splashSeo = SEO_PAGES.splash;
 
 const FREE_SIGNUP = '/login-signup?mode=signup';
@@ -95,8 +95,8 @@ const SplashPage = () => {
         width: '100%',
         boxSizing: 'border-box',
         pt: {
-          xs: `${HUNDRED_DAY_WINDOW_BANNER_HEIGHT.xs + NAVBAR_HEIGHT.xs}px`,
-          sm: `${HUNDRED_DAY_WINDOW_BANNER_HEIGHT.sm + NAVBAR_HEIGHT.sm}px`,
+          xs: `${NAVBAR_HEIGHT.xs}px`,
+          sm: `${NAVBAR_HEIGHT.sm}px`,
         },
       }}
     >
@@ -107,8 +107,7 @@ const SplashPage = () => {
         keywords={splashSeo.keywords}
         jsonLd={[organizationJsonLd, webSiteJsonLd, softwareApplicationJsonLd]}
       />
-      <HundredDayWindowBanner colors={colors} />
-      <Navbar colors={colors} topOffset={HUNDRED_DAY_WINDOW_BANNER_HEIGHT} />
+      <Navbar colors={colors} />
       <StickySignupCta
         colors={colors}
         signupPath={FREE_SIGNUP}
@@ -304,7 +303,9 @@ const SplashPage = () => {
       </Box>
 
       {/* Interactive premium draw, real frozen BTC risk data */}
-      <SplashRiskColorPreview />
+      <Suspense fallback={null}>
+        <SplashRiskColorPreview />
+      </Suspense>
 
       {/* Features */}
       <Box sx={{ width: '100%', py: 10, backgroundColor: colors.primary[800] }}>

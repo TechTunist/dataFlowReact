@@ -6,28 +6,56 @@ export const BREAKPOINTS = {
   tablet: 1024,
 };
 
+function readBreakpointState() {
+  if (typeof window === 'undefined') {
+    return { width: BREAKPOINTS.tablet + 1, isPhone: false, isMobile: false };
+  }
+  const width = window.innerWidth;
+  return {
+    width,
+    isPhone: width <= BREAKPOINTS.phone,
+    isMobile: width <= BREAKPOINTS.tablet,
+  };
+}
+
 export function useBreakpoint() {
-  const [width, setWidth] = useState(
-    typeof window !== 'undefined' ? window.innerWidth : BREAKPOINTS.tablet + 1
-  );
+  const [bp, setBp] = useState(readBreakpointState);
 
   useEffect(() => {
-    const update = () => setWidth(window.innerWidth);
-    update();
-    window.addEventListener('resize', update);
-    window.addEventListener('orientationchange', update);
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+      const update = () => setBp(readBreakpointState());
+      window.addEventListener('resize', update);
+      return () => window.removeEventListener('resize', update);
+    }
+
+    const phoneMq = window.matchMedia(`(max-width: ${BREAKPOINTS.phone}px)`);
+    const tabletMq = window.matchMedia(`(max-width: ${BREAKPOINTS.tablet}px)`);
+
+    const sync = () => {
+      const nextPhone = phoneMq.matches;
+      const nextMobile = tabletMq.matches;
+      setBp((prev) =>
+        prev.isPhone === nextPhone && prev.isMobile === nextMobile
+          ? prev
+          : { width: window.innerWidth, isPhone: nextPhone, isMobile: nextMobile }
+      );
+    };
+
+    sync();
+    phoneMq.addEventListener('change', sync);
+    tabletMq.addEventListener('change', sync);
     return () => {
-      window.removeEventListener('resize', update);
-      window.removeEventListener('orientationchange', update);
+      phoneMq.removeEventListener('change', sync);
+      tabletMq.removeEventListener('change', sync);
     };
   }, []);
 
   return {
-    width,
-    isPhone: width <= BREAKPOINTS.phone,
-    isTablet: width > BREAKPOINTS.phone && width <= BREAKPOINTS.tablet,
-    isMobile: width <= BREAKPOINTS.tablet,
-    isDesktop: width > BREAKPOINTS.tablet,
+    width: bp.width,
+    isPhone: bp.isPhone,
+    isTablet: !bp.isPhone && bp.isMobile,
+    isMobile: bp.isMobile,
+    isDesktop: !bp.isMobile,
   };
 }
 

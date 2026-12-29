@@ -442,10 +442,6 @@ const FredSeriesChart = ({
 
     // If recession is the *overlay*, add its shading *first* so it renders behind the main data series.
     if (isRecessionOverlay && plottedOverlayData.length > 0) {
-      if (overlaySeriesRef.current) {
-        try { chartRef.current.removeSeries(overlaySeriesRef.current); } catch (e) {}
-        overlaySeriesRef.current = null;
-      }
       const recOverlaySeries = chartRef.current.addAreaSeries({
         priceScaleId: 'recession',
         lineVisible: false,
@@ -527,7 +523,7 @@ const FredSeriesChart = ({
       } catch (e) {}
     }
 
-    if (overlaySeriesRef.current) {
+    if (!isRecessionOverlay && overlaySeriesRef.current) {
       try { chartRef.current.removeSeries(overlaySeriesRef.current); } catch (e) {}
       overlaySeriesRef.current = null;
     }

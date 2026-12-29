@@ -8,6 +8,7 @@ import {
   shouldInvalidateDailyCache,
 } from './utility/cacheIntegrity';
 import { apiUrl } from './config/api';
+import { STOCK_VALUES } from './config/stocksConfig';
 import logger from './utils/logger';
 import {
   initializeDataService,
@@ -102,28 +103,38 @@ const CACHE_CONFIG = {
   // Others
   altcoinSeasonData: { ttl: 6 * 60 * 60 * 1000, useDateCheck: true },
   altcoinSeasonTimeseriesData: { ttl: 6 * 60 * 60 * 1000, useDateCheck: true },
-  sp500DivUnrateData: { ttl: 24 * 60 * 60 * 1000, useDateCheck: true },
+  sp500DivUnrateData: { ttl: 24 * 60 * 60 * 1000, useDateCheck: false },
   // FRED etc: long
   'fredSeriesData_SP500': { ttl: 24 * 60 * 60 * 1000, useDateCheck: false },
   // Default for anything not listed (including dynamic altcoin_* and fred_*)
   _default: { ttl: DEFAULT_CACHE_TTL, useDateCheck: false },
 };
 
+const STOCK_SYMBOL_SET = new Set(STOCK_VALUES.map((s) => s.toUpperCase()));
+
 function getCacheConfig(cacheId) {
   // Support dynamic like fredSeriesData_XXX or altcoinData_XXX
   if (CACHE_CONFIG[cacheId]) return CACHE_CONFIG[cacheId];
   if (cacheId && cacheId.startsWith('fredSeriesData_')) return CACHE_CONFIG['fredSeriesData_SP500'] || CACHE_CONFIG._default;
-  if (cacheId && cacheId.startsWith('altcoinData_')) return { ttl: 6 * 60 * 60 * 1000, useDateCheck: true };
+  if (cacheId && cacheId.startsWith('altcoinData_')) {
+    const symbol = cacheId.slice('altcoinData_'.length).toUpperCase();
+    // Equities have weekend/holiday gaps so strict 1-day daily gap checks always invalidate them.
+    if (STOCK_SYMBOL_SET.has(symbol)) {
+      return { ttl: 6 * 60 * 60 * 1000, useDateCheck: false };
+    }
+    return { ttl: 6 * 60 * 60 * 1000, useDateCheck: true };
+  }
   if (cacheId && (cacheId.startsWith('txMvrvRatioData_v2_') || cacheId.startsWith('txMvrvRatioData_'))) {
     return { ttl: 6 * 60 * 60 * 1000, useDateCheck: true };
   }
-  if (cacheId && cacheId.startsWith('fredSeriesData_')) return { ttl: 24 * 60 * 60 * 1000, useDateCheck: false };
   return CACHE_CONFIG._default;
 }
 
 // Simple module-level inflight guard (Phase 4) to reduce duplicate concurrent nets for the same cacheId
 // (complements the per-render isFetched guards which can have closure/timing races).
 const inflightFetches = new Set();
+// Tracks cacheIds undergoing an explicit user refresh so fetch*Data bypasses its stale render-closed isFetched flag.
+const forceRefreshIds = new Set();
 
 /**
  * Phase 2 helper: Background refresh for stale-while-revalidate pattern.
@@ -246,8 +257,10 @@ const fetchWithCache = async ({
         // Address data freshness on sprint: for useDateCheck series (core dailies), if cached latest < today,
         // force a fresh fetch instead of serving stale "yesterday" data (even if within TTL).
         // This makes sprint branch behave like main deployment for current-day data visibility.
+        let staleByDate = false;
         if (effectiveUseDateCheck && latestCachedDate && latestCachedDate < currentDate) {
           shouldReuseCache = false;
+          staleByDate = true;
         }
 
         // Gaps or long flat runs in the middle of the series (e.g. Polygon Oct–Jun corruption).
@@ -273,8 +286,7 @@ const fetchWithCache = async ({
           return true;
         }
 
-        // Stale-while-revalidate: serve instantly, but only bg-revalidate if the *entry* is older than half TTL
-        // (reduces pointless re-fetches compared to always-reval on any !date-hit).
+        // Stale-while-revalidate: serve instantly, and revalidate when past half TTL OR past midnight rollover.
         // Skip serving corrupt/incomplete series, force a blocking refetch instead.
         const cacheIntegrityBad = shouldInvalidateDailyCache(
           Array.isArray(cached.data) ? cachedData : cached.data,
@@ -282,7 +294,7 @@ const fetchWithCache = async ({
           cacheId,
         );
         if (staleWhileRevalidate && cached && cached.data && !cacheIntegrityBad) {
-          const shouldRevalidate = !isCacheFresh(cached, Math.floor(effectiveTTL / 2));
+          const shouldRevalidate = staleByDate || !isCacheFresh(cached, Math.floor(effectiveTTL / 2));
           logger.log(`[Cache] HIT (stale, revalidating in background) for ${cacheId}`);
           setData(Array.isArray(cached.data) ? cachedData : cached.data);
           if (setLastUpdated) {
@@ -354,7 +366,7 @@ const fetchWithCache = async ({
       const cachedArr = Array.isArray(cached.data) ? cached.data : [cached.data];
       const sortedCachedData = [...cachedArr].sort((a, b) => new Date(a.time) - new Date(b.time));
       const latestCachedDate = sortedCachedData[sortedCachedData.length - 1]?.time;
-      const cachedIntegrityBad = shouldInvalidateDailyCache(sortedCachedData, effectiveUseDateCheck);
+      const cachedIntegrityBad = shouldInvalidateDailyCache(sortedCachedData, effectiveUseDateCheck, cacheId);
       const freshIsShorter = isArray && formattedData.length < sortedCachedData.length;
       // Do not keep IDB copy when API has newer/better series (fixes gap repair without manual cache clear).
       if (
@@ -400,6 +412,7 @@ const refreshData = async ({
   setIsFetched,
   fetchFunction,
 }) => {
+  forceRefreshIds.add(cacheId);
   try {
     await clearCache(cacheId);
     setIsFetched(false);
@@ -407,6 +420,8 @@ const refreshData = async ({
     await fetchFunction();
   } catch (error) {
     // console.error(`Error refreshing data for ${cacheId}:`, error);
+  } finally {
+    forceRefreshIds.delete(cacheId);
   }
 };
 
@@ -570,37 +585,48 @@ export const DataProvider = ({ children }) => {
           const freshCached = await getFreshCachedData(id, effectiveTTL);
 
           if (freshCached && freshCached.data) {
-            const sortedCachedData = [...freshCached.data].sort((a, b) => new Date(a.time) - new Date(b.time));
-            const latestCachedDate = sortedCachedData[sortedCachedData.length - 1].time;
-            const currentDate = calendarTodayISO();
+            const isArrayPayload = Array.isArray(freshCached.data);
+            const sortedCachedData = isArrayPayload
+              ? [...freshCached.data].sort((a, b) => new Date(a.time) - new Date(b.time))
+              : [freshCached.data];
 
-            // Phase 3: same unified rule as fetchWithCache (TTL primary + date booster)
-            let shouldReuseCache = false;
-            if (isCacheFresh(freshCached, effectiveTTL)) {
-              shouldReuseCache = true;
-            } else if (effectiveUseDateCheck && latestCachedDate && latestCachedDate >= currentDate) {
-              shouldReuseCache = true;
-            }
-
-            // Address data freshness on sprint: for useDateCheck series, if cached latest < today, force fetch.
-            if (effectiveUseDateCheck && latestCachedDate && latestCachedDate < currentDate) {
-              shouldReuseCache = false;
-            }
-
-            if (shouldReuseCache && shouldInvalidateDailyCache(sortedCachedData, effectiveUseDateCheck)) {
-              shouldReuseCache = false;
-            }
-
-            if (shouldReuseCache) {
-              if (isMounted) {
-                setData(sortedCachedData);
-                const displayDate = id === 'btcData'
-                  ? effectiveDailyReferenceDate(latestCachedDate)
-                  : latestCachedDate;
-                setLastUpdated(displayDate);
-                setIsFetched(true);
+            if (sortedCachedData.length > 0) {
+              const lastEntry = sortedCachedData[sortedCachedData.length - 1];
+              let latestCachedDate = lastEntry?.time || null;
+              if (!latestCachedDate && lastEntry?.timestamp) {
+                latestCachedDate = new Date(parseInt(lastEntry.timestamp, 10) * 1000).toISOString().split('T')[0];
               }
-              return;
+              latestCachedDate = resolveCachedLatestDate(id, freshCached.data, latestCachedDate);
+              const currentDate = calendarTodayISO();
+
+              // Phase 3: same unified rule as fetchWithCache (TTL primary + date booster)
+              let shouldReuseCache = false;
+              if (isCacheFresh(freshCached, effectiveTTL)) {
+                shouldReuseCache = true;
+              } else if (effectiveUseDateCheck && latestCachedDate && latestCachedDate >= currentDate) {
+                shouldReuseCache = true;
+              }
+
+              // Address data freshness on sprint: for useDateCheck series, if cached latest < today, force fetch.
+              if (effectiveUseDateCheck && latestCachedDate && latestCachedDate < currentDate) {
+                shouldReuseCache = false;
+              }
+
+              if (shouldReuseCache && shouldInvalidateDailyCache(sortedCachedData, effectiveUseDateCheck, id)) {
+                shouldReuseCache = false;
+              }
+
+              if (shouldReuseCache) {
+                if (isMounted) {
+                  setData(isArrayPayload ? sortedCachedData : freshCached.data);
+                  const displayDate = id === 'btcData'
+                    ? effectiveDailyReferenceDate(latestCachedDate)
+                    : latestCachedDate;
+                  setLastUpdated(displayDate);
+                  setIsFetched(true);
+                }
+                return;
+              }
             }
           }
           // Trigger fetch for non-cached or stale data
@@ -634,7 +660,7 @@ export const DataProvider = ({ children }) => {
   }, []);
 
   const fetchDifferenceData = useCallback(async () => {
-    if (isDifferenceDataFetched) return;
+    if (!forceRefreshIds.has('differenceData') && isDifferenceDataFetched) return;
     await getDifferenceSeries({
       setData: setDifferenceData,
       setLastUpdated: setDifferenceLastUpdated,
@@ -653,7 +679,7 @@ export const DataProvider = ({ children }) => {
   }, [fetchDifferenceData]);
 
   const fetchTotal2Data = useCallback(async () => {
-    if (isTotal2DataFetched) return;
+    if (!forceRefreshIds.has('total2Data') && isTotal2DataFetched) return;
     await getTotal2Series({
       setData: setTotal2Data,
       setLastUpdated: setTotal2LastUpdated,
@@ -672,7 +698,7 @@ export const DataProvider = ({ children }) => {
   }, [fetchTotal2Data]);
 
   const fetchTotal3Data = useCallback(async () => {
-    if (isTotal3DataFetched) return;
+    if (!forceRefreshIds.has('total3Data') && isTotal3DataFetched) return;
     await getTotal3Series({
       setData: setTotal3Data,
       setLastUpdated: setTotal3LastUpdated,
@@ -691,12 +717,11 @@ export const DataProvider = ({ children }) => {
   }, [fetchTotal3Data]);
 
   const fetchSp500DivUnrateData = useCallback(async () => {
-    if (isSp500DivUnrateDataFetched) return;
+    if (!forceRefreshIds.has('sp500DivUnrateData') && isSp500DivUnrateDataFetched) return;
     await getSp500DivUnrateSeries({
       setData: setSp500DivUnrateData,
       setLastUpdated: setSp500DivUnrateLastUpdated,
       setIsFetched: setIsSp500DivUnrateDataFetched,
-      useDateCheck: true,
     });
   }, [isSp500DivUnrateDataFetched]);
 
@@ -710,7 +735,7 @@ export const DataProvider = ({ children }) => {
   }, [fetchSp500DivUnrateData]);
 
     const fetchAltcoinSeasonTimeseriesData = useCallback(async () => {
-      if (isAltcoinSeasonTimeseriesDataFetched) return;
+      if (!forceRefreshIds.has('altcoinSeasonTimeseriesData') && isAltcoinSeasonTimeseriesDataFetched) return;
       await getAltcoinSeasonTimeseriesSeries({
         setData: setAltcoinSeasonTimeseriesData,
         setLastUpdated: setAltcoinSeasonTimeseriesLastUpdated,
@@ -729,10 +754,11 @@ export const DataProvider = ({ children }) => {
     }, [fetchAltcoinSeasonTimeseriesData]);
 
   const fetchBtcData = useCallback(async () => {
-    if (isBtcDataFetched) return;
+    const forced = forceRefreshIds.has('btcData');
+    if (!forced && isBtcDataFetched) return;
 
     // Phase 1: Use shared helper to avoid duplicate work during preload
-    if (await waitForPreloadIfNeeded(preloadComplete, () => isBtcDataFetched)) {
+    if (!forced && await waitForPreloadIfNeeded(preloadComplete, () => isBtcDataFetched)) {
       return;
     }
 
@@ -777,7 +803,7 @@ export const DataProvider = ({ children }) => {
   }, [fetchLatestFearAndGreed]);
 
   const fetchOnchainMetricsData = useCallback(async () => {
-    if (isOnchainMetricsDataFetched) return;
+    if (!forceRefreshIds.has('onchainMetricsData') && isOnchainMetricsDataFetched) return;
     setIsOnchainMetricsDataFetched(true);
     setOnchainFetchError(null);
 
@@ -792,6 +818,7 @@ export const DataProvider = ({ children }) => {
   }, [isOnchainMetricsDataFetched]);
 
   const refreshOnchainMetricsData = useCallback(async () => {
+    forceRefreshIds.add('onchainMetricsData');
     try {
       await clearCache('onchainMetricsData');
       setOnchainMetricsData([]);
@@ -799,11 +826,13 @@ export const DataProvider = ({ children }) => {
       await fetchOnchainMetricsData();
     } catch (error) {
       setOnchainFetchError(error.message);
+    } finally {
+      forceRefreshIds.delete('onchainMetricsData');
     }
   }, [fetchOnchainMetricsData]);
 
   const fetchFedBalanceData = useCallback(async () => {
-    if (isFedBalanceDataFetched) return;
+    if (!forceRefreshIds.has('fedBalanceData') && isFedBalanceDataFetched) return;
     await getFedBalanceSeries({
       setData: setFedBalanceData,
       setLastUpdated: setFedLastUpdated,
@@ -823,10 +852,11 @@ export const DataProvider = ({ children }) => {
   }, [fetchFedBalanceData]);
 
   const fetchMvrvData = useCallback(async () => {
-    if (isMvrvDataFetched) return;
+    const forced = forceRefreshIds.has('mvrvData');
+    if (!forced && isMvrvDataFetched) return;
 
     // Phase 1: Use shared helper to avoid duplicate work during preload
-    if (await waitForPreloadIfNeeded(preloadComplete, () => isMvrvDataFetched)) {
+    if (!forced && await waitForPreloadIfNeeded(preloadComplete, () => isMvrvDataFetched)) {
       return;
     }
 
@@ -850,10 +880,11 @@ export const DataProvider = ({ children }) => {
   }, [fetchMvrvData]);
 
 const fetchDominanceData = useCallback(async () => {
-  if (isDominanceDataFetched) return;
+  const forced = forceRefreshIds.has('dominanceData');
+  if (!forced && isDominanceDataFetched) return;
 
   // Phase 1: Use shared helper to avoid duplicate work during preload
-  if (await waitForPreloadIfNeeded(preloadComplete, () => isDominanceDataFetched)) {
+  if (!forced && await waitForPreloadIfNeeded(preloadComplete, () => isDominanceDataFetched)) {
     return;
   }
 
@@ -876,10 +907,11 @@ const fetchDominanceData = useCallback(async () => {
   }, [fetchDominanceData]);
 
   const fetchEthData = useCallback(async () => {
-    if (isEthDataFetched) return;
+    const forced = forceRefreshIds.has('ethData');
+    if (!forced && isEthDataFetched) return;
 
     // Phase 1: Use shared helper to avoid duplicate work during preload
-    if (await waitForPreloadIfNeeded(preloadComplete, () => isEthDataFetched)) {
+    if (!forced && await waitForPreloadIfNeeded(preloadComplete, () => isEthDataFetched)) {
       return;
     }
 
@@ -902,10 +934,11 @@ const fetchDominanceData = useCallback(async () => {
   }, [fetchEthData]);
 
   const fetchFearAndGreedData = useCallback(async () => {
+    const forced = forceRefreshIds.has('fearAndGreedData');
     // Allow retry when a prior attempt left the series empty (e.g. race / failed preload).
-    if (isFearAndGreedDataFetched && fearAndGreedData.length > 0) return;
+    if (!forced && isFearAndGreedDataFetched && fearAndGreedData.length > 0) return;
 
-    if (await waitForPreloadIfNeeded(preloadComplete, () => isFearAndGreedDataFetched && fearAndGreedData.length > 0)) {
+    if (!forced && await waitForPreloadIfNeeded(preloadComplete, () => isFearAndGreedDataFetched && fearAndGreedData.length > 0)) {
       return;
     }
     await getFearAndGreedSeries({
@@ -927,10 +960,11 @@ const fetchDominanceData = useCallback(async () => {
   }, [fetchFearAndGreedData]);
 
   const fetchMarketCapData = useCallback(async () => {
-    if (isMarketCapDataFetched) return;
+    const forced = forceRefreshIds.has('marketCapData');
+    if (!forced && isMarketCapDataFetched) return;
 
     // Phase 1: Use shared helper to avoid duplicate work during preload
-    if (await waitForPreloadIfNeeded(preloadComplete, () => isMarketCapDataFetched)) {
+    if (!forced && await waitForPreloadIfNeeded(preloadComplete, () => isMarketCapDataFetched)) {
       return;
     }
 
@@ -953,12 +987,11 @@ const fetchDominanceData = useCallback(async () => {
   }, [fetchMarketCapData]);
 
   const fetchMacroData = useCallback(async () => {
-    if (isMacroDataFetched) return;
+    if (!forceRefreshIds.has('macroData') && isMacroDataFetched) return;
     await getMacroDataSeries({
       setData: setMacroData,
       setLastUpdated: setMacroLastUpdated,
       setIsFetched: setIsMacroDataFetched,
-      useDateCheck: true,
     });
   }, [isMacroDataFetched]);
 
@@ -972,12 +1005,11 @@ const fetchDominanceData = useCallback(async () => {
   }, [fetchMacroData]);
 
   const fetchInflationData = useCallback(async () => {
-    if (isInflationDataFetched) return;
+    if (!forceRefreshIds.has('inflationData') && isInflationDataFetched) return;
     await getInflationSeries({
       setData: setInflationData,
       setLastUpdated: setInflationLastUpdated,
       setIsFetched: setIsInflationDataFetched,
-      useDateCheck: true,
     });
   }, [isInflationDataFetched]);
 
@@ -991,12 +1023,11 @@ const fetchDominanceData = useCallback(async () => {
   }, [fetchInflationData]);
 
   const fetchInitialClaimsData = useCallback(async () => {
-    if (isInitialClaimsDataFetched) return;
+    if (!forceRefreshIds.has('initialClaimsData') && isInitialClaimsDataFetched) return;
     await getInitialClaimsSeries({
       setData: setInitialClaimsData,
       setLastUpdated: setInitialClaimsLastUpdated,
       setIsFetched: setIsInitialClaimsDataFetched,
-      useDateCheck: true,
     });
   }, [isInitialClaimsDataFetched]);
 
@@ -1010,12 +1041,11 @@ const fetchDominanceData = useCallback(async () => {
   }, [fetchInitialClaimsData]);
 
   const fetchInterestData = useCallback(async () => {
-    if (isInterestDataFetched) return;
+    if (!forceRefreshIds.has('interestData') && isInterestDataFetched) return;
     await getInterestSeries({
       setData: setInterestData,
       setLastUpdated: setInterestLastUpdated,
       setIsFetched: setIsInterestDataFetched,
-      useDateCheck: true,
     });
   }, [isInterestDataFetched]);
 
@@ -1029,12 +1059,11 @@ const fetchDominanceData = useCallback(async () => {
   }, [fetchInterestData]);
 
   const fetchUnemploymentData = useCallback(async () => {
-    if (isUnemploymentDataFetched) return;
+    if (!forceRefreshIds.has('unemploymentData') && isUnemploymentDataFetched) return;
     await getUnemploymentSeries({
       setData: setUnemploymentData,
       setLastUpdated: setUnemploymentLastUpdated,
       setIsFetched: setIsUnemploymentDataFetched,
-      useDateCheck: true,
     });
   }, [isUnemploymentDataFetched]);
 
@@ -1048,9 +1077,10 @@ const fetchDominanceData = useCallback(async () => {
   }, [fetchUnemploymentData]);
 
   const fetchTxCountData = useCallback(async () => {
-    if (isTxCountDataFetched) return;
+    const forced = forceRefreshIds.has('txCountData');
+    if (!forced && isTxCountDataFetched) return;
 
-    if (await waitForPreloadIfNeeded(preloadComplete, () => isTxCountDataFetched)) {
+    if (!forced && await waitForPreloadIfNeeded(preloadComplete, () => isTxCountDataFetched)) {
       return;
     }
     await getTxCountSeries({
@@ -1071,7 +1101,7 @@ const fetchDominanceData = useCallback(async () => {
   }, [fetchTxCountData]);
 
   const fetchTxCountCombinedData = useCallback(async () => {
-    if (isTxCountCombinedDataFetched) return;
+    if (!forceRefreshIds.has('txCountCombinedData') && isTxCountCombinedDataFetched) return;
     await getTxCountCombinedSeries({
       setData: setTxCountCombinedData,
       setLastUpdated: setTxCountCombinedLastUpdated,
@@ -1096,7 +1126,7 @@ const fetchDominanceData = useCallback(async () => {
   }, [enrichTxMvrvDataset]);
 
   const fetchTxMvrvData = useCallback(async () => {
-    if (isTxMvrvDataFetched) return;
+    if (!forceRefreshIds.has('txMvrvData_v2') && isTxMvrvDataFetched) return;
     // cacheId txMvrvData_v2: bust after realized_cap derivation fix
     await getTxMvrvSeries({
       setData: setEnrichedTxMvrvData,
@@ -1116,7 +1146,8 @@ const fetchDominanceData = useCallback(async () => {
   }, [fetchTxMvrvData]);
 
   const fetchTxMvrvRatioData = useCallback(async (smoothing = 'sma-7') => {
-    if (isTxMvrvRatioDataFetched[smoothing]) return;
+    const cacheId = `txMvrvRatioData_v2_${smoothing}`;
+    if (!forceRefreshIds.has(cacheId) && isTxMvrvRatioDataFetched[smoothing]) return;
 
     setIsTxMvrvRatioDataFetched((prev) => ({ ...prev, [smoothing]: true }));
     const success = await getTxMvrvRatioSeries(smoothing, {
@@ -1149,7 +1180,7 @@ const fetchDominanceData = useCallback(async () => {
   }, [fetchTxMvrvRatioData]);
 
   const fetchFloorEchoData = useCallback(async () => {
-    if (isFloorEchoDataFetched) return;
+    if (!forceRefreshIds.has('floorEchoData') && isFloorEchoDataFetched) return;
 
     const success = await getFloorEchoSeries({
       setData: setFloorEchoData,
@@ -1172,19 +1203,21 @@ const fetchDominanceData = useCallback(async () => {
   }, [fetchFloorEchoData]);
 
   const fetchAltcoinData = useCallback(async (coin) => {
-    if (isAltcoinDataFetched[coin]) return;
+    const cacheId = `altcoinData_${coin}`;
+    const forced = forceRefreshIds.has(cacheId);
+    if (!forced && isAltcoinDataFetched[coin]) return;
 
-    if (await waitForPreloadIfNeeded(preloadComplete, () => isAltcoinDataFetched[coin])) {
+    if (!forced && await waitForPreloadIfNeeded(preloadComplete, () => isAltcoinDataFetched[coin])) {
       return;
     }
     setIsAltcoinDataFetched((prev) => ({ ...prev, [coin]: true }));
+    // Omit explicit useDateCheck so getCacheConfig() disables 1-day gap checks for stocks while keeping them for 24/7 crypto.
     const success = await getAltcoinPriceSeries(coin, {
       setData: (data) => setAltcoinData((prev) => ({ ...prev, [coin]: data })),
       setLastUpdated: (time) =>
         setAltcoinLastUpdated((prev) => ({ ...prev, [coin]: time })),
       setIsFetched: (fetched) =>
         setIsAltcoinDataFetched((prev) => ({ ...prev, [coin]: fetched })),
-      useDateCheck: true,
     });
     if (!success) {
       setIsAltcoinDataFetched((prev) => ({ ...prev, [coin]: false }));
@@ -1202,7 +1235,7 @@ const fetchDominanceData = useCallback(async () => {
   }, [fetchAltcoinData]);
 
   const fetchAltcoinSeasonData = useCallback(async () => {
-    if (isAltcoinSeasonDataFetched) return;
+    if (!forceRefreshIds.has('altcoinSeasonData') && isAltcoinSeasonDataFetched) return;
     await getAltcoinSeasonSeries({
       setData: setAltcoinSeasonData,
       setLastUpdated: setAltcoinSeasonLastUpdated,
@@ -1221,9 +1254,11 @@ const fetchDominanceData = useCallback(async () => {
   }, [fetchAltcoinSeasonData]);
 
   const fetchFredSeriesData = useCallback(async (seriesId) => {
-    if (fredSeriesData[seriesId]?.length > 0) return;
+    const cacheId = `fredSeriesData_${seriesId}`;
+    const forced = forceRefreshIds.has(cacheId);
+    if (!forced && fredSeriesData[seriesId]?.length > 0) return;
 
-    if (await waitForPreloadIfNeeded(preloadComplete, () => fredSeriesData[seriesId]?.length > 0)) {
+    if (!forced && await waitForPreloadIfNeeded(preloadComplete, () => fredSeriesData[seriesId]?.length > 0)) {
       return;
     }
     await getFredSeries(seriesId, {

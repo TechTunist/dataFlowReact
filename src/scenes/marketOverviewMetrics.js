@@ -12,7 +12,7 @@ export const GAUGE_COLORS = [
 
 export function getHeatColor(value) {
   const v = Number(value) || 0;
-  const index = Math.min(Math.floor((v / 100) * GAUGE_COLORS.length), GAUGE_COLORS.length - 1);
+  const index = Math.max(0, Math.min(Math.floor((v / 100) * GAUGE_COLORS.length), GAUGE_COLORS.length - 1));
   return GAUGE_COLORS[index];
 }
 
@@ -524,32 +524,14 @@ export function buildMarketOverviewSnapshot({
             : 'Weekly momentum in a mid-range',
   });
 
-  // —— Market heat composite (same weights as classic gauge widget) ——
+  // —— Market heat composite (weighted blend of monotonic 0–100 component heats) ——
   let marketHeat = null;
   if (mvrvData?.length && btcData?.length > 350 && fearAndGreedData?.length) {
-    let mvrvH = 0;
-    if (mvrvCurrent && mvrvPeak) {
-      const thresholds = [mvrvPeak, 3.7];
-      const distances = thresholds.map((t) => ((mvrvCurrent - t) / t) * 100);
-      const minDistance = Math.min(...distances.map(Math.abs));
-      // Classic market-heat widget uses /10 not /20 for MVRV/Mayer
-      mvrvH = clamp(100 - (minDistance / 10) * 100, 0, 100);
-    }
-    let mayerH = 0;
-    if (mayerCurrent) {
-      const thresholds = [2.4, 0.6];
-      const distances = thresholds.map((t) => ((mayerCurrent - t) / t) * 100);
-      const minDistance = Math.min(...distances.map(Math.abs));
-      mayerH = clamp(100 - (minDistance / 10) * 100, 0, 100);
-    }
-    const riskH = riskHeat || 0;
-    const fgH = fgValue || 0;
-    let piH = 0;
-    if (piRatio) {
-      const buffer = 0.5;
-      const heatOffset = 0.28;
-      piH = clamp(((piRatio / buffer) * 100) + heatOffset, 0, 100);
-    }
+    const mvrvH = mvrvHeat ?? 0;
+    const mayerH = mayerHeat ?? 0;
+    const riskH = riskHeat ?? 0;
+    const fgH = fgValue ?? 0;
+    const piH = piHeat ?? 0;
     marketHeat = clamp(
       mvrvH * 0.25 + mayerH * 0.25 + riskH * 0.15 + fgH * 0.2 + piH * 0.15,
       0,

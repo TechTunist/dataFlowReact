@@ -499,9 +499,8 @@ const WorkbenchChart = ({
       el.style.color = theme.palette.mode === 'dark' ? colors.grey[100] : colors.grey[900];
       el.style.display = 'block';
 
-      // Build content
-      // Use hook-provided actives + getters (preserves exact original tooltip content including MA suffix + derived)
-      let html = '';
+      // Build content safely with DOM nodes + textContent (avoids HTML injection from custom labels)
+      el.textContent = '';
       const tActMacro = mgmt.activeMacroSeries || [];
       const tActCrypto = mgmt.activeCryptoSeries || [];
       const tActInd = mgmt.activeIndicatorSeries || [];
@@ -518,21 +517,32 @@ const WorkbenchChart = ({
         const color = movingAverages.getSeriesColor(id, t, seriesData.getSeriesColorBase);
         const ma = movingAverages.seriesMovingAverages[id] && movingAverages.seriesMovingAverages[id] !== 'None' ? ` (${movingAverages.seriesMovingAverages[id]} MA)` : '';
         const val = tooltipInfo.values[id] != null ? valueFormatter(tooltipInfo.values[id]) : 'N/A';
-        html += `<div style="margin: 1px 0;"><span style="color:${color};">${info?.label || id}${ma}: ${val}</span></div>`;
+        const row = document.createElement('div');
+        row.style.margin = '1px 0';
+        const span = document.createElement('span');
+        span.style.color = color;
+        span.textContent = `${info?.label || id}${ma}: ${val}`;
+        row.appendChild(span);
+        el.appendChild(row);
       });
       const dateStr = tooltipInfo.date.toString().substring(0, 4) === new Date().getFullYear().toString()
         ? `${tooltipInfo.date}, latest`
-        : tooltipInfo.date;
-      html += `<div style="margin-top: 4px; opacity: 0.85; font-size: 12px;">${dateStr}</div>`;
-      el.innerHTML = html;
+        : String(tooltipInfo.date);
+      const dateEl = document.createElement('div');
+      dateEl.style.marginTop = '4px';
+      dateEl.style.opacity = '0.85';
+      dateEl.style.fontSize = '12px';
+      dateEl.textContent = dateStr;
+      el.appendChild(dateEl);
     };
 
-    chartRef.current.subscribeCrosshairMove(param => {
+    const handleCrosshairMove = (param) => {
       if (rafIdRef.current) {
         cancelAnimationFrame(rafIdRef.current);
       }
 
       if (
+        !chartContainerRef.current ||
         !param.point ||
         !param.time ||
         param.point.x < 0 ||
@@ -593,14 +603,16 @@ const WorkbenchChart = ({
       });
 
       rafIdRef.current = requestAnimationFrame(() => updateTooltipDOM(tooltip));
-    });
+    };
+
+    chartRef.current.subscribeCrosshairMove(handleCrosshairMove);
 
     return () => {
       if (rafIdRef.current) {
         cancelAnimationFrame(rafIdRef.current);
       }
       if (chartRef.current) {
-        chartRef.current.unsubscribeCrosshairMove();
+        chartRef.current.unsubscribeCrosshairMove(handleCrosshairMove);
       }
       if (tooltipElRef.current && tooltipElRef.current.parentNode) {
         tooltipElRef.current.parentNode.removeChild(tooltipElRef.current);

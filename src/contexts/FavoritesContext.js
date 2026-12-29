@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
+import { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useAuth, useUser } from '@clerk/clerk-react';
 import { apiUrl } from '../config/api';
 import { getClerkToken } from '../utils/clerkAuth';
@@ -41,8 +41,8 @@ export const FavoritesProvider = ({ children }) => {
         },
       });
       if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.error || 'Failed to fetch favorite charts');
+        const errorData = await response.json().catch(() => ({}));
+        throw new Error(errorData.error || `Failed to fetch favorite charts (${response.status})`);
       }
       const data = await response.json();
       const nextFavorites = data.favoriteCharts || [];
@@ -88,8 +88,8 @@ export const FavoritesProvider = ({ children }) => {
         body: JSON.stringify({ chartId }),
       });
       if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.error || 'Failed to add favorite chart');
+        const errorData = await response.json().catch(() => ({}));
+        throw new Error(errorData.error || `Failed to add favorite chart (${response.status})`);
       }
       const data = await response.json();
       // Sync with server response
@@ -127,8 +127,8 @@ export const FavoritesProvider = ({ children }) => {
         body: JSON.stringify({ chartId }),
       });
       if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.error || 'Failed to remove favorite chart');
+        const errorData = await response.json().catch(() => ({}));
+        throw new Error(errorData.error || `Failed to remove favorite chart (${response.status})`);
       }
       const data = await response.json();
       // Sync with server response
@@ -160,8 +160,13 @@ export const FavoritesProvider = ({ children }) => {
     fetchFavorites();
   }, [isLoaded, isSignedIn, userId, fetchFavorites]);
 
+  const contextValue = useMemo(
+    () => ({ favoriteCharts, addFavoriteChart, removeFavoriteChart, error, loading, clearError }),
+    [favoriteCharts, addFavoriteChart, removeFavoriteChart, error, loading, clearError]
+  );
+
   return (
-    <FavoritesContext.Provider value={{ favoriteCharts, addFavoriteChart, removeFavoriteChart, error, loading, clearError }}>
+    <FavoritesContext.Provider value={contextValue}>
       {children}
     </FavoritesContext.Provider>
   );

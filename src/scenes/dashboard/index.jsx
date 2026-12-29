@@ -1,76 +1,79 @@
 // src/scenes/dashboard/index.js
-import { useState, useEffect, memo } from "react";
-import { Box, Card, CardContent, Typography, Grid, useTheme, Snackbar, Alert, Button, IconButton } from "@mui/material";
+import { useState, useEffect, memo, Suspense } from "react";
+import { Box, Card, CardContent, Typography, Grid, useTheme, useMediaQuery, Snackbar, Alert, Button, IconButton } from "@mui/material";
 import { tokens } from "../../theme";
 import { Link } from "react-router-dom";
 import { useFavorites } from "../../contexts/FavoritesContext";
 import LazyLoad from "react-lazyload";
 import StarIcon from "@mui/icons-material/Star";
 import StarBorderIcon from "@mui/icons-material/StarBorder";
-import BitcoinPrice from "../../components/BitcoinPrice";
-import BitcoinDominance from "../../components/BitcoinDominance";
-import TotalMarketCap from "../../components/TotalMarketCap";
-import AltcoinPrice from "../../components/AltcoinPrice";
-import AltcoinRisk from "../../components/AltcoinRisk";
-import StockPrice from "../../components/StockPrice";
-import StockRisk from "../../components/StockRisk";
-import StockRiskColor from "../../components/StockRiskColor";
-import EthereumRisk from "../../components/EthereumRisk";
-import EthereumPrice from "../../components/EthereumPrice";
-import MarketCycles from "../../components/MarketCycles";
-import PiCycleTop from "../../components/PiCycleTop";
-import FearAndGreed from "../../components/FearAndGreed";
-import BitcoinLogRegression from "../../components/BitcoinLogRegression";
-import BitcoinRiskColor from "../../components/BitcoinRiskColor";
-import AssetRiskTimeInBands from "../../components/RiskTimeInBands";
-import BitcoinROI from "../../components/BitcoinROI";
-import Bitcoin20WeekExtension from "../../components/Bitcoin20WeekExtension";
-import MarketCapDifference from "../../components/TotalMarketCapDifference";
-import RunningROI from "../../components/RunningROI";
-import RunningROIRisk from "../../components/RunningROIRisk";
-import HistoricalVolatility from "../../components/HistoricalVolatility";
-import BitcoinMonthlyReturnsTable from "../../components/MonthlyReturnsTable";
-import MonthlyAverageROI from "../../components/MonthlyAverageROI";
-
-import PuellMultiple from "../../components/PuellMultiple";
-import BitcoinRisk from "../../components/BitcoinRisk";
-import FearAndGreedChart from "../../components/FearAndGreedChart";
-import FearAndGreed3D from "../../components/FearAndGreed3D";
-import BitcoinTransactionFees from "../../components/BitcoinTransactionFees";
-import UsInflationChart from "../../components/UsInflation";
-import UsInterestChart from "../../components/UsInterest";
-import UsCombinedMacroChart from "../../components/UsCombinedMacro";
-import UsInitialClaimsChart from "../../components/UsInitialClaims";
-import BitcoinTxMvrvChart from "../../components/BitcoinTxMvrv";
-import UKUnemploymentChart from "../../components/UKUnemployment";
-import UKClaimantCountChart from "../../components/UKClaimantCount";
-import UKEarningsChart from "../../components/UKEarnings";
-import UKPopulationChart from "../../components/UKPopulation";
-import UKWorkforceJobsChart from "../../components/UKWorkforceJobs";
-import UKBusinessCountsChart from "../../components/UKBusinessCounts";
-import UKJSAByAgeChart from "../../components/UKJSAByAge";
-import UKJSAByEthnicityChart from "../../components/UKJSAByEthnicity";
-import UKLabourByAgeChart from "../../components/UKLabourByAge";
-import UKPublicPrivateChart from "../../components/UKPublicPrivateEmployment";
-import UKAPSWorkplaceChart from "../../components/UKApsWorkplace";
-import UKEsaClaimantsChart from "../../components/UKEsaClaimants";
-import MarketHeatIndex from "../../components/MarketHeatIndex";
-import BitcoinFloorEcho from "../../components/BitcoinFloorEcho";
-import RecursiveApexDecay from "../../components/RecursiveApexDecay";
-import OnChainHistoricalRisk from "../../components/OnChainHistoricalRisk";
-import AltcoinSeasonIndexChart from "../../components/AltcoinSeasonIndexChart";
-import FredSeriesChart from "../../components/FredSeriesChart";
-import WorkbenchChart from "../../components/Workbench";
-import SP500ROI from "../../components/SP500ROI";
-import BitcoinMvrvZScoreChart from "../../components/BitcoinMvrvZScore";
-import Total2Chart from "../../components/Total2Marketcap";
-import Total3Chart from "../../components/Total3Marketcap";
-import TailCurvature from "../../components/TailCurvature";
-import SahmRecessionIndicator from "../../components/SahmRecessionIndicator";
+import { lazyWithRetry } from "../../utils/lazyWithRetry";
+import LoadingFallback from "../../components/LoadingFallback";
 import FirstWinOnboarding from "../../components/marketing/FirstWinOnboarding";
 import WelcomeSignupBanner from "../../components/marketing/WelcomeSignupBanner";
 import DailyBriefing from "../../components/DailyBriefing";
 import { useChartData } from '../../hooks/useChartData';
+
+// Lazy-load dashboard chart components so /dashboard doesn't pull all 60+ charts into one chunk
+const BitcoinPrice = lazyWithRetry(() => import("../../components/BitcoinPrice"));
+const BitcoinDominance = lazyWithRetry(() => import("../../components/BitcoinDominance"));
+const TotalMarketCap = lazyWithRetry(() => import("../../components/TotalMarketCap"));
+const AltcoinPrice = lazyWithRetry(() => import("../../components/AltcoinPrice"));
+const AltcoinRisk = lazyWithRetry(() => import("../../components/AltcoinRisk"));
+const StockPrice = lazyWithRetry(() => import("../../components/StockPrice"));
+const StockRisk = lazyWithRetry(() => import("../../components/StockRisk"));
+const StockRiskColor = lazyWithRetry(() => import("../../components/StockRiskColor"));
+const EthereumRisk = lazyWithRetry(() => import("../../components/EthereumRisk"));
+const EthereumPrice = lazyWithRetry(() => import("../../components/EthereumPrice"));
+const MarketCycles = lazyWithRetry(() => import("../../components/MarketCycles"));
+const PiCycleTop = lazyWithRetry(() => import("../../components/PiCycleTop"));
+const FearAndGreed = lazyWithRetry(() => import("../../components/FearAndGreed"));
+const BitcoinLogRegression = lazyWithRetry(() => import("../../components/BitcoinLogRegression"));
+const BitcoinRiskColor = lazyWithRetry(() => import("../../components/BitcoinRiskColor"));
+const AssetRiskTimeInBands = lazyWithRetry(() => import("../../components/RiskTimeInBands"));
+const BitcoinROI = lazyWithRetry(() => import("../../components/BitcoinROI"));
+const Bitcoin20WeekExtension = lazyWithRetry(() => import("../../components/Bitcoin20WeekExtension"));
+const MarketCapDifference = lazyWithRetry(() => import("../../components/TotalMarketCapDifference"));
+const RunningROI = lazyWithRetry(() => import("../../components/RunningROI"));
+const RunningROIRisk = lazyWithRetry(() => import("../../components/RunningROIRisk"));
+const HistoricalVolatility = lazyWithRetry(() => import("../../components/HistoricalVolatility"));
+const BitcoinMonthlyReturnsTable = lazyWithRetry(() => import("../../components/MonthlyReturnsTable"));
+const MonthlyAverageROI = lazyWithRetry(() => import("../../components/MonthlyAverageROI"));
+const PuellMultiple = lazyWithRetry(() => import("../../components/PuellMultiple"));
+const BitcoinRisk = lazyWithRetry(() => import("../../components/BitcoinRisk"));
+const FearAndGreedChart = lazyWithRetry(() => import("../../components/FearAndGreedChart"));
+const FearAndGreed3D = lazyWithRetry(() => import("../../components/FearAndGreed3D"));
+const BitcoinTransactionFees = lazyWithRetry(() => import("../../components/BitcoinTransactionFees"));
+const UsInflationChart = lazyWithRetry(() => import("../../components/UsInflation"));
+const UsInterestChart = lazyWithRetry(() => import("../../components/UsInterest"));
+const UsCombinedMacroChart = lazyWithRetry(() => import("../../components/UsCombinedMacro"));
+const UsInitialClaimsChart = lazyWithRetry(() => import("../../components/UsInitialClaims"));
+const BitcoinTxMvrvChart = lazyWithRetry(() => import("../../components/BitcoinTxMvrv"));
+const UKUnemploymentChart = lazyWithRetry(() => import("../../components/UKUnemployment"));
+const UKClaimantCountChart = lazyWithRetry(() => import("../../components/UKClaimantCount"));
+const UKEarningsChart = lazyWithRetry(() => import("../../components/UKEarnings"));
+const UKPopulationChart = lazyWithRetry(() => import("../../components/UKPopulation"));
+const UKWorkforceJobsChart = lazyWithRetry(() => import("../../components/UKWorkforceJobs"));
+const UKBusinessCountsChart = lazyWithRetry(() => import("../../components/UKBusinessCounts"));
+const UKJSAByAgeChart = lazyWithRetry(() => import("../../components/UKJSAByAge"));
+const UKJSAByEthnicityChart = lazyWithRetry(() => import("../../components/UKJSAByEthnicity"));
+const UKLabourByAgeChart = lazyWithRetry(() => import("../../components/UKLabourByAge"));
+const UKPublicPrivateChart = lazyWithRetry(() => import("../../components/UKPublicPrivateEmployment"));
+const UKAPSWorkplaceChart = lazyWithRetry(() => import("../../components/UKApsWorkplace"));
+const UKEsaClaimantsChart = lazyWithRetry(() => import("../../components/UKEsaClaimants"));
+const MarketHeatIndex = lazyWithRetry(() => import("../../components/MarketHeatIndex"));
+const BitcoinFloorEcho = lazyWithRetry(() => import("../../components/BitcoinFloorEcho"));
+const RecursiveApexDecay = lazyWithRetry(() => import("../../components/RecursiveApexDecay"));
+const OnChainHistoricalRisk = lazyWithRetry(() => import("../../components/OnChainHistoricalRisk"));
+const AltcoinSeasonIndexChart = lazyWithRetry(() => import("../../components/AltcoinSeasonIndexChart"));
+const FredSeriesChart = lazyWithRetry(() => import("../../components/FredSeriesChart"));
+const WorkbenchChart = lazyWithRetry(() => import("../../components/Workbench"));
+const SP500ROI = lazyWithRetry(() => import("../../components/SP500ROI"));
+const BitcoinMvrvZScoreChart = lazyWithRetry(() => import("../../components/BitcoinMvrvZScore"));
+const Total2Chart = lazyWithRetry(() => import("../../components/Total2Marketcap"));
+const Total3Chart = lazyWithRetry(() => import("../../components/Total3Marketcap"));
+const TailCurvature = lazyWithRetry(() => import("../../components/TailCurvature"));
+const SahmRecessionIndicator = lazyWithRetry(() => import("../../components/SahmRecessionIndicator"));
 
 const chartConfig = [
   { id: "bitcoin-20-ext", title: "Bitcoin 20 Week Extension", linkTo: "/btc-20-ext", component: (props) => <Bitcoin20WeekExtension isDashboard={true} {...props} />, description: "Bitcoin price with 20-week extension analysis." },
@@ -164,7 +167,7 @@ const chartConfig = [
 
 const DashboardCard = memo(({ title, component, description, linkTo, chartId, isMobile, chartsVisible, colors, isFavorite, toggleFavorite }) => {
   const theme = useTheme();
-  const wideMobile = theme.breakpoints.between('sm', 'lg');
+  const wideMobile = useMediaQuery(theme.breakpoints.between('sm', 'lg'));
 
   const dashboardStyles = {
     card: {
@@ -252,7 +255,13 @@ const DashboardCard = memo(({ title, component, description, linkTo, chartId, is
                   {/* IconButton moved outside Link */}
                 </Box>
                 <Box sx={dashboardStyles.chartContainer}>
-                  {chartsVisible ? component : <ChartPlaceholder />}
+                  {chartsVisible ? (
+                    <Suspense fallback={<LoadingFallback message="Loading chart..." />}>
+                      {component}
+                    </Suspense>
+                  ) : (
+                    <ChartPlaceholder />
+                  )}
                 </Box>
                 <Typography
                   variant="body3"

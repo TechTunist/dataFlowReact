@@ -1,5 +1,5 @@
 import React, { useMemo, useState, useCallback, useEffect } from 'react';
-import Plot from 'react-plotly.js';
+import Plot from '../PlotlyChart';
 import { Box, Button, Chip, Container, Typography } from '@mui/material';
 import { useTheme } from '@mui/material';
 import { tokens } from '../../theme';

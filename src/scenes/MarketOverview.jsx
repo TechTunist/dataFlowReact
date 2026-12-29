@@ -10,10 +10,13 @@
  *
  * Force default for deploys by changing DEFAULT_STYLE below.
  */
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useState } from 'react';
 import { Box, Button } from '@mui/material';
-import MarketOverviewClassic from './MarketOverview.classic';
+import { lazyWithRetry } from '../utils/lazyWithRetry';
+import LoadingFallback from '../components/LoadingFallback';
 import MarketOverviewExperimental from './MarketOverview.experimental';
+
+const MarketOverviewClassic = lazyWithRetry(() => import('./MarketOverview.classic'));
 
 const STORAGE_KEY = 'marketOverviewStyle';
 /** 'experimental' | 'classic' — default for first visit */
@@ -90,7 +93,13 @@ export default function MarketOverview() {
           {isClassic ? 'Try new layout' : 'Classic layout'}
         </Button>
       </Box>
-      {isClassic ? <MarketOverviewClassic /> : <MarketOverviewExperimental />}
+      {isClassic ? (
+        <Suspense fallback={<LoadingFallback message="Loading classic overview..." />}>
+          <MarketOverviewClassic />
+        </Suspense>
+      ) : (
+        <MarketOverviewExperimental />
+      )}
     </>
   );
 }

@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useMemo, useCallback, memo } from 'react';
-import Plot from 'react-plotly.js';
+import Plot from './PlotlyChart';
 import { tokens } from "../theme";
 import { useTheme, useMediaQuery } from "@mui/material";
 import '../styling/bitcoinChart.css';

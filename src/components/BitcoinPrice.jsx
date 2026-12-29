@@ -1506,7 +1506,7 @@ const BitcoinPrice = ({ isDashboard = false }) => {
     const throttle = (func, limit) => {
       let lastFunc;
       let lastRan;
-      return function() {
+      const throttled = function() {
         const context = this;
         const args = arguments;
         if (!lastRan) {
@@ -1522,9 +1522,12 @@ const BitcoinPrice = ({ isDashboard = false }) => {
           }, limit - (Date.now() - lastRan));
         }
       };
+      throttled.cancel = () => clearTimeout(lastFunc);
+      return throttled;
     };
     const handleCrosshairMove = (param) => {
       if (
+        !chartContainerRef.current ||
         !param.point ||
         !param.time ||
         param.point.x < 0 ||
@@ -1561,6 +1564,7 @@ const BitcoinPrice = ({ isDashboard = false }) => {
     const throttledHandler = throttle(handleCrosshairMove, 50);
     chartRef.current.subscribeCrosshairMove(throttledHandler);
     return () => {
+      throttledHandler.cancel();
       if (chartRef.current) {
         chartRef.current.unsubscribeCrosshairMove(throttledHandler);
       }

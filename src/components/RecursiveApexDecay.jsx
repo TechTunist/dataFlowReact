@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useContext, useMemo, useCallback, useRef } from 'react';
-import Plot from 'react-plotly.js';
+import Plot from './PlotlyChart';
 import {
   Box,
   Typography,

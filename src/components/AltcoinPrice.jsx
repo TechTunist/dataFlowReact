@@ -16,6 +16,7 @@ import {
   calculateMovingAverage 
 } from '../utils/technicalIndicators';
 import { getCurrentPrice } from '../utils/currentPrice';
+import { effectiveDailyReferenceDate } from '../utils/dailyReferenceDate';
 import ChartInfoSections from './ChartInfoSections';
 import { useChartData, useChartDataActions } from '../hooks/useChartData';
 
@@ -190,10 +191,11 @@ const AltcoinPrice = ({ isDashboard = false, defaultSelectedCoin }) => {
       if (denominator === 'USD') {
         newChartData = altData;
       } else if (denominator === 'BTC' && btcData.length > 0) {
+        const btcByTime = new Map(btcData.map((btc) => [btc.time, btc.value]));
         newChartData = altData
-          .map(altEntry => {
-            const btcEntry = btcData.find(btc => btc.time === altEntry.time);
-            return btcEntry ? { ...altEntry, value: altEntry.value / btcEntry.value } : null;
+          .map((altEntry) => {
+            const btcVal = btcByTime.get(altEntry.time);
+            return btcVal ? { ...altEntry, value: altEntry.value / btcVal } : null;
           })
           .filter(Boolean);
       }
@@ -206,6 +208,7 @@ const AltcoinPrice = ({ isDashboard = false, defaultSelectedCoin }) => {
   // Only once per coin load to avoid interference with chart zoom.
   useEffect(() => {
     currentPriceFetched.current = false; // reset on coin change
+    setCurrentAltPrice(null);
   }, [selectedCoin]);
 
   useEffect(() => {
@@ -268,27 +271,37 @@ const AltcoinPrice = ({ isDashboard = false, defaultSelectedCoin }) => {
       visible: false,
     });
     rsiSeriesRef.current = rsiSeries;
-    chart.subscribeCrosshairMove(param => {
-      if (!param.point || !param.time || param.point.x < 0 || param.point.x > chartContainerRef.current.clientWidth || param.point.y < 0 || param.point.y > chartContainerRef.current.clientHeight) {
-        setTooltipData(null);
-      } else {
+    const findNearestOnOrBefore = (seriesArr, targetDate) => {
+      if (!seriesArr || seriesArr.length === 0) return null;
+      let lo = 0;
+      let hi = seriesArr.length - 1;
+      let best = -1;
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1;
+        if (seriesArr[mid].time <= targetDate) {
+          best = mid;
+          lo = mid + 1;
+        } else {
+          hi = mid - 1;
+        }
+      }
+      return best >= 0 ? seriesArr[best] : null;
+    };
+
+    let crosshairRafId = null;
+    const handleCrosshairMove = (param) => {
+      if (crosshairRafId) cancelAnimationFrame(crosshairRafId);
+      crosshairRafId = requestAnimationFrame(() => {
+        const container = chartContainerRef.current;
+        if (!container || !param.point || !param.time || param.point.x < 0 || param.point.x > container.clientWidth || param.point.y < 0 || param.point.y > container.clientHeight) {
+          setTooltipData(null);
+          return;
+        }
         const priceData = param.seriesData.get(priceSeriesRef.current);
-        const fedSeriesData = fedBalanceSeriesRef.current.data();
-        const mayerMultipleData = mayerMultipleSeriesRef.current.data();
-        const rsiSeriesData = rsiSeriesRef.current.data();
-        const currentTime = new Date(param.time).getTime();
-        const nearestFedData = fedSeriesData.reduce((prev, curr) => {
-          const currTime = new Date(curr.time).getTime();
-          return currTime <= currentTime && (!prev || currTime > new Date(prev.time).getTime()) ? curr : prev;
-        }, null);
-        const nearestMayerData = mayerMultipleData.reduce((prev, curr) => {
-          const currTime = new Date(curr.time).getTime();
-          return currTime <= currentTime && (!prev || currTime > new Date(prev.time).getTime()) ? curr : prev;
-        }, null);
-        const nearestRsiData = rsiSeriesData.reduce((prev, curr) => {
-          const currTime = new Date(curr.time).getTime();
-          return currTime <= currentTime && (!prev || currTime > new Date(prev.time).getTime()) ? curr : prev;
-        }, null);
+        const targetDate = String(param.time);
+        const nearestFedData = findNearestOnOrBefore(fedBalanceSeriesRef.current?.data(), targetDate);
+        const nearestMayerData = findNearestOnOrBefore(mayerMultipleSeriesRef.current?.data(), targetDate);
+        const nearestRsiData = findNearestOnOrBefore(rsiSeriesRef.current?.data(), targetDate);
         setTooltipData({
           date: param.time,
           price: priceData?.value,
@@ -298,10 +311,12 @@ const AltcoinPrice = ({ isDashboard = false, defaultSelectedCoin }) => {
           x: param.point.x,
           y: param.point.y,
         });
-      }
-    });
+      });
+    };
+    chart.subscribeCrosshairMove(handleCrosshairMove);
     chart.subscribeDblClick(() => setInteractivity(prev => !prev));
     const resizeChart = () => {
+      if (!chartContainerRef.current) return;
       chart.applyOptions({
         width: chartContainerRef.current.clientWidth,
         height: chartContainerRef.current.clientHeight,
@@ -311,6 +326,8 @@ const AltcoinPrice = ({ isDashboard = false, defaultSelectedCoin }) => {
     window.addEventListener('resize', resizeChart);
     chartRef.current = chart;
     return () => {
+      if (crosshairRafId) cancelAnimationFrame(crosshairRafId);
+      chart.unsubscribeCrosshairMove(handleCrosshairMove);
       rsiPriceLinesRef.current.forEach(priceLine => {
         try {
           rsiSeriesRef.current?.removePriceLine(priceLine);
@@ -393,14 +410,16 @@ const AltcoinPrice = ({ isDashboard = false, defaultSelectedCoin }) => {
   // Only update series point when in USD denominator (to keep units consistent); USD current always shown in legend.
   useEffect(() => {
     if (priceSeriesRef.current && currentAltPrice != null && chartData.length > 0 && denominator === 'USD') {
-      const today = new Date().toISOString().split('T')[0];
+      const lastDate = chartData[chartData.length - 1]?.time;
+      const updateDate = effectiveDailyReferenceDate(lastDate);
+      if (!updateDate) return;
       try {
-        priceSeriesRef.current.update({ time: today, value: currentAltPrice });
+        priceSeriesRef.current.update({ time: updateDate, value: currentAltPrice });
       } catch (error) {
         console.error('Error updating current alt price on chart:', error);
       }
     }
-  }, [currentAltPrice, denominator]);
+  }, [currentAltPrice, denominator, chartData]);
 
   // Update Fed balance series data
   useEffect(() => {

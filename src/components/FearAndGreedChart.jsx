@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useMemo, useCallback, useRef } from 'react';
-import Plot from 'react-plotly.js';
+import Plot, { Plotly } from './PlotlyGl2dChart';
 import { tokens } from '../theme';
 import { useTheme } from '@mui/material';
 import {
@@ -13,7 +13,6 @@ import {
 import '../styling/bitcoinChart.css';
 import BitcoinFees from './BitcoinTransactionFees';
 import useIsMobile from '../hooks/useIsMobile';
-import Plotly from 'plotly.js-gl2d-dist';
 import restrictToPaidSubscription from '../scenes/RestrictToPaid';
 import LastUpdated from '../hooks/LastUpdated';
 import { UnderChartRow } from './ChartUnderSection';
@@ -609,7 +608,6 @@ const FearAndGreedChart = ({ isDashboard = false }) => {
           style={{ width: '100%', height: '100%' }}
           onRelayout={handleRelayout}
           onDoubleClick={handleDoubleClick}
-          plotly={Plotly}
         />
       </div>
       <UnderChartRow>

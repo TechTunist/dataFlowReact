@@ -19,9 +19,11 @@ const ETH_RISK_STORE_NAME = 'ethereumRisk';
 const ROI_STORE_NAME = 'roiData';
 const CYCLE_DAYS_STORE_NAME = 'cycleDaysData';
 
+let dbPromise = null;
+
 export async function initDB() {
-  try {
-    return await openDB(DB_NAME, 5, {
+  if (!dbPromise) {
+    dbPromise = openDB(DB_NAME, 5, {
       upgrade(db, oldVersion) {
         if (!db.objectStoreNames.contains(DATA_STORE_NAME)) {
           db.createObjectStore(DATA_STORE_NAME, { keyPath: 'id' });
@@ -39,11 +41,19 @@ export async function initDB() {
           db.createObjectStore(CYCLE_DAYS_STORE_NAME, { keyPath: 'id' });
         }
       },
+      blocked() {
+        dbPromise = null;
+      },
+      terminated() {
+        dbPromise = null;
+      },
+    }).catch((error) => {
+      dbPromise = null;
+      logger.error('Failed to initialize IndexedDB:', error);
+      throw error;
     });
-  } catch (error) {
-    logger.error('Failed to initialize IndexedDB:', error);
-    throw error;
   }
+  return dbPromise;
 }
 
 export async function cacheData(id, data, timestamp = Date.now()) {

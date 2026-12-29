@@ -16,7 +16,6 @@ const PRIORITY = {
   '/bitcoin-analytics': 0.9,
   '/on-chain-metrics': 0.9,
   '/crypto-charts-tools': 0.9,
-  '/100-day-window': 0.9,
   '/chart-gallery': 0.8,
   '/bitcoin-whitepaper': 0.8,
 };

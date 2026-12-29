@@ -6,12 +6,16 @@ export const calculateRiskMetric = (data) => {
   const factorWeight = 5; // Reduced weight of new factor (was 5) to soften the drop
   const decayRate = 2.5; // How many "remembered" streak days are lost per real day below MA (lower = slower decay)
 
-  // Step 1: Calculate the 50-week (374-day) moving average
+  // Step 1: Calculate the 50-week (374-day) moving average in O(N) via sliding window sum
+  const parsedValues = data.map((item) => parseFloat(item.value));
+  let windowSum = 0;
   const movingAverage = data.map((item, index) => {
-    const start = Math.max(index - 373, 0);
-    const subset = data.slice(start, index + 1);
-    const avg = subset.reduce((sum, curr) => sum + parseFloat(curr.value), 0) / subset.length;
-    return { ...item, MA: avg };
+    windowSum += parsedValues[index];
+    if (index >= 374) {
+      windowSum -= parsedValues[index - 374];
+    }
+    const windowSize = Math.min(index + 1, 374);
+    return { ...item, MA: windowSum / windowSize };
   });
 
   // Step 2: Calculate consecutive days above/below MA and the new factor with persistent memory

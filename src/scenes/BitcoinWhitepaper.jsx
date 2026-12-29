@@ -29,7 +29,6 @@ import SeoPublicFooter from "./seo/SeoPublicFooter";
 import { SEO_PAGES } from "../seo/staticPageContent";
 import TrackedSignupLink from "../components/marketing/TrackedSignupLink";
 import StickySignupCta from "../components/marketing/StickySignupCta";
-import HundredDayWindowBanner, { HUNDRED_DAY_WINDOW_BANNER_HEIGHT } from "../components/marketing/HundredDayWindowBanner";
 import FreePremiumAccessSticker from "../components/marketing/FreePremiumAccessSticker";
 import "../styling/splashPage.css";
 
@@ -165,8 +164,8 @@ const BitcoinWhitepaper = () => {
         width: "100%",
         boxSizing: "border-box",
         pt: {
-          xs: `${HUNDRED_DAY_WINDOW_BANNER_HEIGHT.xs + NAVBAR_HEIGHT.xs}px`,
-          sm: `${HUNDRED_DAY_WINDOW_BANNER_HEIGHT.sm + NAVBAR_HEIGHT.sm}px`,
+          xs: `${NAVBAR_HEIGHT.xs}px`,
+          sm: `${NAVBAR_HEIGHT.sm}px`,
         },
       }}
     >
@@ -176,8 +175,7 @@ const BitcoinWhitepaper = () => {
         path="/bitcoin-whitepaper"
         keywords={whitepaperSeo.keywords}
       />
-      <HundredDayWindowBanner colors={colors} />
-      <Navbar colors={colors} topOffset={HUNDRED_DAY_WINDOW_BANNER_HEIGHT} />
+      <Navbar colors={colors} />
       <StickySignupCta
         colors={colors}
         signupPath={FREE_SIGNUP}
